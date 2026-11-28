@@ -6,7 +6,10 @@ pkgdesc="Voice dictation: press a hotkey, speak, and ears types what you said"
 arch=('x86_64')
 url="https://github.com/dvjn/ears"
 license=('MIT')
-depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'alsa-lib')
+# What `ldd` lists, plus the Vulkan loader, a Vulkan driver and Wayland,
+# which the app opens at runtime.
+depends=('alsa-lib' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'vulkan-icd-loader'
+         'vulkan-driver' 'wayland')
 optdepends=(
     'pipewire-pulse: pick a microphone by name (or a PulseAudio server)'
     'grim: screen text as context on wlroots compositors'

@@ -3,6 +3,11 @@ name = "ears"
 version = "0.5.0"
 edition = "2021"
 
+# The packaged app is the GPUI one (app/gpui), which owns the name `ears`.
+[[bin]]
+name = "ears-tauri"
+path = "src/main.rs"
+
 [lib]
 name = "ears_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
