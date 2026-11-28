@@ -12,10 +12,15 @@ use anyhow::{anyhow, Result};
 use cpal::traits::{DeviceTrait, HostTrait};
 use serde::Serialize;
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Mic {
     pub id: String,
     pub label: String,
+}
+
+/// [`list`] off the async runtime: cpal can block while it enumerates.
+pub async fn list_async() -> Vec<Mic> {
+    tokio::task::spawn_blocking(list).await.unwrap_or_default()
 }
 
 pub fn list() -> Vec<Mic> {

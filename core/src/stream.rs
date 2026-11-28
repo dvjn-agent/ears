@@ -2,7 +2,7 @@
 //
 // Audio goes up as 16 kHz mono s16le frames; the server answers with
 // "commit" (text that won't change) and "partial" (the volatile tail) messages,
-// which are forwarded to the UI as the same `live-commit` / `live-partial`
+// which are forwarded to the UI as the same `LiveCommit` / `LivePartial`
 // events the batch preview uses. The final transcript still comes from one
 // batch pass over the whole recording, so the preview only has to be close.
 
@@ -12,11 +12,11 @@ use std::sync::{
     Arc, Mutex,
 };
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 
-use crate::live::{ApiConfig, CaptionPayload};
+use crate::session::ApiConfig;
+use crate::{Event, EventSink};
 
 /// Converts mono audio from the device rate to 16 kHz as it arrives. Linear
 /// interpolation is plenty for a preview; the final pass resamples properly.
@@ -56,7 +56,7 @@ impl LinearResampler {
 /// websocket is up so the caller can skip its per-utterance batch preview;
 /// on any failure it stays false and the batch preview carries on.
 pub async fn run(
-    app: AppHandle,
+    events: Arc<dyn EventSink>,
     config: ApiConfig,
     mut audio: UnboundedReceiver<Vec<f32>>,
     connected: Arc<AtomicBool>,
@@ -102,7 +102,7 @@ pub async fn run(
     let (mut tx, mut rx) = ws.split();
 
     let reader = {
-        let app = app.clone();
+        let events = events.clone();
         tokio::spawn(async move {
             while let Some(Ok(msg)) = rx.next().await {
                 let Message::Text(text) = msg else { continue };
@@ -117,16 +117,16 @@ pub async fn run(
                             c.push_str(&text);
                             c.trim().to_string()
                         };
-                        let _ = app.emit("live-commit", CaptionPayload { text: full });
+                        events.emit(Event::LiveCommit(full));
                     }
                     Some("partial") => {
                         let text = text.trim().to_string();
-                        let _ = app.emit("live-partial", CaptionPayload { text });
+                        events.emit(Event::LivePartial(text));
                     }
                     Some("final") => break,
                     Some("error") => {
                         let msg = v["message"].as_str().unwrap_or("stream error").to_string();
-                        let _ = app.emit("live-error", msg);
+                        events.emit(Event::LiveError(msg));
                         break;
                     }
                     _ => {}

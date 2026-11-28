@@ -1,14 +1,7 @@
+// Settings: the server lists, their migration from older files, and what the
+// UI may see of them.
+
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
-use tauri::menu::MenuItem;
-
-use crate::live::LiveSession;
-
-pub enum RecordingState {
-    Idle,
-    LiveRecording { session: Box<LiveSession> },
-    Transcribing,
-}
 
 /// What a server turned out to be at its last check. `Ears` is ears-stt /
 /// ears-llm (streaming preview, server-side clean-up prompt); `Openai` is any
@@ -314,28 +307,99 @@ fn selected<'a>(servers: &'a [Server], id: &str) -> &'a Server {
         .unwrap_or_else(|| NONE.get_or_init(Server::default))
 }
 
-pub struct AppState {
-    pub recording: Mutex<RecordingState>,
-    /// Clean-up models the provider marked cleanup-tuned at the last check.
-    pub cleanup_models: Mutex<Vec<String>>,
-    pub settings: Mutex<Settings>,
-    pub last_result: Mutex<Option<String>>,
-    pub history: Mutex<Vec<String>>,
-    pub last_result_menu_item: Mutex<Option<MenuItem<tauri::Wry>>>,
-    pub start_stop_menu_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+/// Settings from before transcription and post-processing had separate
+/// providers were stored as flat keys sharing one base URL and key. They
+/// pointed at some OpenAI-compatible server, so both providers become
+/// `Openai` with those values.
+pub fn migrate_flat_settings(get: impl Fn(&str) -> Option<serde_json::Value>) -> Settings {
+    let mut s = Settings::default();
+    let str_of = |k: &str| get(k).and_then(|v| v.as_str().map(str::to_string));
+    let Some(base_url) = str_of("base_url") else {
+        return s; // fresh install
+    };
+    let api_key = str_of("api_key").unwrap_or_default();
+
+    s.stt_servers = vec![migrated_server(
+        Some("openai"),
+        base_url.clone(),
+        api_key.clone(),
+        str_of("model").unwrap_or_default(),
+        EARS_STT_URL,
+    )];
+    s.cleanup_enabled = get("postprocess_enabled").and_then(|v| v.as_bool()) == Some(true);
+    s.llm_servers = vec![migrated_server(
+        Some("openai"),
+        base_url,
+        api_key,
+        str_of("postprocess_model").unwrap_or_default(),
+        EARS_LLM_URL,
+    )];
+    if let Some(p) = str_of("postprocess_prompt").filter(|p| !p.trim().is_empty()) {
+        s.postprocess_prompt = p;
+    }
+    if let Some(v) = get("postprocess_use_screenshot").and_then(|v| v.as_bool()) {
+        s.postprocess_use_screenshot = v;
+    }
+    if let Some(v) = get("input_device") {
+        s.input_device = v.as_str().map(str::to_string);
+    }
+    if let Some(v) = get("language") {
+        s.language = v.as_str().map(str::to_string);
+    }
+    if let Some(v) = get("max_duration_secs").and_then(|v| v.as_u64()) {
+        s.max_duration_secs = v as u32;
+    }
+    if let Some(v) = get("silence_stop_secs").and_then(|v| v.as_u64()) {
+        s.silence_stop_secs = v as u32;
+    }
+    if let Some(v) = get("auto_type").and_then(|v| v.as_bool()) {
+        s.auto_type = v;
+    }
+    if let Some(v) = get("auto_copy").and_then(|v| v.as_bool()) {
+        s.auto_copy = v;
+    }
+    if let Some(v) = get("history_limit").and_then(|v| v.as_u64()) {
+        s.history_limit = (v as usize).clamp(1, 9999);
+    }
+    s.normalize();
+    s
 }
 
-impl AppState {
-    pub fn new() -> Self {
-        Self {
-            recording: Mutex::new(RecordingState::Idle),
-            cleanup_models: Mutex::new(Vec::new()),
-            settings: Mutex::new(Settings::default()),
-            last_result: Mutex::new(None),
-            history: Mutex::new(Vec::new()),
-            last_result_menu_item: Mutex::new(None),
-            start_stop_menu_item: Mutex::new(None),
+/// Settings as exposed to the webview. The API keys are deliberately *not*
+/// included — the renderer never needs the secrets (the backend reads them
+/// from state for every request), and returning them would turn any script
+/// injection into immediate credential theft. Each server's `has_api_key`
+/// lets the UI show whether a key is stored without revealing it.
+pub fn settings_view(s: &Settings) -> serde_json::Value {
+    let mut v = serde_json::json!(s);
+    for list in ["stt_servers", "llm_servers"] {
+        if let Some(servers) = v[list].as_array_mut() {
+            for srv in servers {
+                let has = srv["api_key"].as_str().is_some_and(|k| !k.is_empty());
+                srv["api_key"] = "".into();
+                srv["has_api_key"] = has.into();
+            }
         }
+    }
+    v
+}
+
+/// Fill in what the renderer leaves out of a server it saves, from the saved
+/// server with the same id: an empty key or model means "keep the current
+/// one" (the renderer never sees keys, and a failed model fetch must not wipe
+/// the model), and the detected kind stays while the URL is unchanged.
+pub fn merge_server(new: &mut Server, cur: &[Server]) {
+    let Some(old) = cur.iter().find(|s| s.id == new.id) else {
+        return;
+    };
+    if new.api_key.is_empty() {
+        new.api_key = old.api_key.clone();
+    }
+    if new.model.is_empty() && new.url == old.url {
+        new.model = old.model.clone();
+    }
+    if new.kind.is_none() && new.url == old.url {
+        new.kind = old.kind;
     }
 }
 
@@ -494,5 +558,90 @@ mod tests {
         assert_eq!(srv.kind_or_guess(), ProviderKind::Openai);
         srv.kind = Some(ProviderKind::Ears);
         assert_eq!(srv.kind_or_guess(), ProviderKind::Ears);
+    }
+
+    #[test]
+    fn migrates_shared_provider_settings() {
+        let old = json!({
+            "base_url": "http://localhost:10300/v1",
+            "api_key": "k",
+            "model": "whisper-medium.en",
+            "postprocess_enabled": true,
+            "postprocess_model": "qwen3.5-4b",
+            "auto_type": true,
+            "history_limit": 50,
+        });
+        let s = migrate_flat_settings(|k| old.get(k).cloned());
+        let stt = s.stt_server();
+        assert_eq!(stt.kind, Some(ProviderKind::Openai));
+        assert_eq!(stt.url, "http://localhost:10300/v1");
+        assert_eq!(stt.name, "localhost:10300");
+        assert_eq!(stt.model, "whisper-medium.en");
+        assert!(s.cleanup_enabled);
+        let llm = s.llm_server();
+        assert_eq!(llm.kind, Some(ProviderKind::Openai));
+        assert_eq!(llm.api_key, "k");
+        assert_eq!(llm.model, "qwen3.5-4b");
+        assert!(s.auto_type);
+        assert_eq!(s.history_limit, 50);
+    }
+
+    #[test]
+    fn fresh_install_defaults_to_ears_services() {
+        let s = migrate_flat_settings(|_| None);
+        assert_eq!(s.stt_server().url, EARS_STT_URL);
+        assert_eq!(s.stt_server().name, LOCAL_NAME);
+        assert_eq!(s.llm_server().url, EARS_LLM_URL);
+        assert!(!s.cleanup_enabled);
+    }
+
+    #[test]
+    fn view_hides_keys() {
+        let mut s = Settings::default();
+        s.stt_servers[0].api_key = "secret".into();
+        let v = settings_view(&s);
+        assert_eq!(v["stt_servers"][0]["api_key"], "");
+        assert_eq!(v["stt_servers"][0]["has_api_key"], true);
+        assert_eq!(v["llm_servers"][0]["has_api_key"], false);
+        assert!(!v.to_string().contains("secret"));
+    }
+
+    #[test]
+    fn saving_keeps_hidden_fields_by_id() {
+        let cur = vec![
+            Server {
+                id: "a".into(),
+                url: "http://a/v1".into(),
+                api_key: "ka".into(),
+                model: "m".into(),
+                kind: Some(ProviderKind::Ears),
+                ..Server::default()
+            },
+            Server {
+                id: "b".into(),
+                url: "http://b/v1".into(),
+                api_key: "kb".into(),
+                ..Server::default()
+            },
+        ];
+        // "a" was removed; "b" comes back without its key.
+        let mut b = Server {
+            id: "b".into(),
+            url: "http://b/v1".into(),
+            ..Server::default()
+        };
+        merge_server(&mut b, &cur);
+        assert_eq!(b.api_key, "kb");
+
+        // A new URL drops the detected kind and the model.
+        let mut a = Server {
+            id: "a".into(),
+            url: "http://elsewhere/v1".into(),
+            ..Server::default()
+        };
+        merge_server(&mut a, &cur);
+        assert_eq!(a.api_key, "ka");
+        assert_eq!(a.kind, None);
+        assert_eq!(a.model, "");
     }
 }

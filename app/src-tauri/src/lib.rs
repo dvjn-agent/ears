@@ -1,23 +1,25 @@
 mod commands;
-mod live;
-mod mics;
-mod ocr;
-mod providers;
-mod state;
-mod stream;
+mod host;
 mod tray;
 
 use commands::*;
-use state::AppState;
+use ears_core::Engine;
+use host::TauriHost;
+use std::sync::Arc;
 use tauri::Manager;
 
 pub fn run() {
+    // The engine exists before setup, as the state did; the host gets the app
+    // handle in setup, before anything can reach the engine.
+    let host = Arc::new(TauriHost::default());
+    let engine = Engine::new(host.clone(), host.clone(), host.clone());
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.get(1).map(|s| s.as_str()) == Some("toggle") {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = commands::toggle_recording(app).await {
+                    if let Err(e) = commands::toggle_recording(&app).await {
                         eprintln!("toggle error: {e}");
                     }
                 });
@@ -26,20 +28,20 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_notification::init())
-        .manage(AppState::new())
+        .manage(engine)
+        .manage(host)
         .setup(|app| {
             let handle = app.handle().clone();
 
-            let app_state = app.state::<AppState>();
-            commands::load_settings(&handle, &app_state);
-            commands::load_history(&handle, &app_state);
+            app.state::<Arc<TauriHost>>().attach(handle.clone());
+            app.state::<Arc<Engine>>().load();
 
             tray::setup_tray(&handle)?;
 
             if std::env::args().nth(1).as_deref() == Some("toggle") {
                 let app_clone = handle.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = commands::toggle_recording(app_clone).await {
+                    if let Err(e) = commands::toggle_recording(&app_clone).await {
                         eprintln!("auto-toggle error: {e}");
                     }
                 });

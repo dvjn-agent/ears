@@ -10,12 +10,10 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use crate::settings::CaptureMethod;
 use anyhow::{anyhow, Context, Result};
 use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
 use rten::Model;
-use tauri::{AppHandle, Manager};
-
-use crate::state::CaptureMethod;
 
 const DETECTION_URL: &str = "https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.rten";
 const RECOGNITION_URL: &str =
@@ -23,12 +21,8 @@ const RECOGNITION_URL: &str =
 
 /// Capture the primary screen and return the text found on it. Best-effort: the
 /// caller logs and ignores any error (dictation still works without context).
-pub async fn screen_text(app: &AppHandle, method: CaptureMethod) -> Result<String> {
-    let models_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| anyhow!("no app data dir: {e}"))?
-        .join("ocrs-models");
+pub async fn screen_text(data_dir: &Path, method: CaptureMethod) -> Result<String> {
+    let models_dir = data_dir.join("ocrs-models");
 
     let detection = ensure_model(&models_dir, "text-detection.rten", DETECTION_URL).await?;
     let recognition = ensure_model(&models_dir, "text-recognition.rten", RECOGNITION_URL).await?;

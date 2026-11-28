@@ -4,8 +4,8 @@
 use serde::Serialize;
 use std::time::Duration;
 
-use crate::live::{http_client, validate_base_url};
-use crate::state::ProviderKind;
+use crate::http::{http_client, validate_base_url};
+use crate::settings::ProviderKind;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Role {

@@ -1502,6 +1502,22 @@ name = "ears"
 version = "0.5.0"
 dependencies = [
  "anyhow",
+ "ears-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-notification",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-store",
+]
+
+[[package]]
+name = "ears-core"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
  "ashpd",
  "cpal",
  "enigo",
@@ -1513,12 +1529,6 @@ dependencies = [
  "rubato",
  "serde",
  "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-notification",
- "tauri-plugin-single-instance",
- "tauri-plugin-store",
  "tokio",
  "tokio-tungstenite 0.30.0",
  "xcap",

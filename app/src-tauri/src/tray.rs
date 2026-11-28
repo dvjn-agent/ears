@@ -6,6 +6,7 @@ use tauri::{
 };
 
 use crate::commands::toggle_recording;
+use crate::host::TauriHost;
 
 pub const TRAY_ID: &str = "ears-tray";
 
@@ -36,9 +37,9 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
 
     {
-        let state = app.state::<crate::state::AppState>();
-        *state.last_result_menu_item.lock().unwrap() = Some(last_result_item.clone());
-        *state.start_stop_menu_item.lock().unwrap() = Some(start_item.clone());
+        let host = app.state::<std::sync::Arc<TauriHost>>();
+        *host.last_result_menu_item.lock().unwrap() = Some(last_result_item.clone());
+        *host.start_stop_menu_item.lock().unwrap() = Some(start_item.clone());
     }
 
     let menu = Menu::with_items(
@@ -61,7 +62,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             {
                 let app = tray.app_handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = toggle_recording(app).await {
+                    if let Err(e) = toggle_recording(&app).await {
                         eprintln!("toggle recording error: {e}");
                     }
                 });
@@ -71,7 +72,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             "start" => {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = toggle_recording(app).await {
+                    if let Err(e) = toggle_recording(&app).await {
                         eprintln!("toggle recording error: {e}");
                     }
                 });
@@ -92,7 +93,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn set_tray_recording(app: &AppHandle, recording: bool) {
+pub fn set_tray_recording(app: &AppHandle, host: &TauriHost, recording: bool) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let icon_bytes = if recording { RECORDING_ICON } else { IDLE_ICON };
         if let Ok(icon) = Image::from_bytes(icon_bytes) {
@@ -107,8 +108,7 @@ pub fn set_tray_recording(app: &AppHandle, recording: bool) {
         let _ = tray.set_tooltip(Some(tooltip));
     }
 
-    let state = app.state::<crate::state::AppState>();
-    let guard = state.start_stop_menu_item.lock().unwrap();
+    let guard = host.start_stop_menu_item.lock().unwrap();
     if let Some(item) = &*guard {
         let label = if recording {
             "Stop Recording"
@@ -119,9 +119,8 @@ pub fn set_tray_recording(app: &AppHandle, recording: bool) {
     }
 }
 
-pub fn set_tray_last_result(app: &AppHandle, text: &str) {
-    let state = app.state::<crate::state::AppState>();
-    let guard = state.last_result_menu_item.lock().unwrap();
+pub fn set_tray_last_result(host: &TauriHost, text: &str) {
+    let guard = host.last_result_menu_item.lock().unwrap();
     if let Some(item) = &*guard {
         let preview: String = text.chars().take(50).collect();
         let label = if text.chars().count() > 50 {

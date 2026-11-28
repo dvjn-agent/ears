@@ -264,7 +264,7 @@ your os, then:
 ```sh
 mise install                      # rust, node, pnpm, cmake
 cd app && pnpm install && pnpm tauri dev
-cargo test -p ears                  # the app
+cargo test -p ears -p ears-core    # the app and its backend
 ```
 
 the servers build on linux only:
