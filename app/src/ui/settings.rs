@@ -290,6 +290,11 @@ fn sub_tabs(e: &Ears, p: &Palette) -> impl IntoElement {
         }))
 }
 
+/// A one-line input as tall as the dropdowns and buttons.
+fn text_input(state: &Entity<InputState>) -> Input {
+    Input::new(state).small().h(px(28.)).text_size(px(12.5))
+}
+
 fn field(label_text: &'static str, input: impl IntoElement, p: &Palette) -> Div {
     div()
         .flex()
@@ -366,7 +371,7 @@ fn server_list(e: &Ears, role: Role, inputs: &ServerInputs, p: &Palette) -> impl
             .min_w_0()
             .border_b_1()
             .border_color(p.line)
-            .when(on, |d| d.bg(p.accent_soft))
+            .when(on, |d| d.bg(if p.dark { p.raised } else { p.accent_soft }))
             .child(
                 div()
                     .flex()
@@ -433,9 +438,9 @@ fn server_list(e: &Ears, role: Role, inputs: &ServerInputs, p: &Palette) -> impl
                     .flex_col()
                     .gap(px(8.))
                     .min_w_0()
-                    .child(field("Name", Input::new(&inputs.name).small(), p))
-                    .child(field("Server URL", Input::new(&inputs.url).small(), p))
-                    .child(field("API key", Input::new(&inputs.key).small(), p))
+                    .child(field("Name", text_input(&inputs.name), p))
+                    .child(field("Server URL", text_input(&inputs.url), p))
+                    .child(field("API key", text_input(&inputs.key), p))
                     .child(
                         div()
                             .flex()
@@ -725,7 +730,7 @@ fn number(input: &Entity<InputState>, unit: bool, p: &Palette) -> impl IntoEleme
         .flex()
         .items_center()
         .gap(px(6.))
-        .child(div().w(px(62.)).child(Input::new(input).small()))
+        .child(div().w(px(62.)).child(text_input(input)))
         .when(unit, |d| {
             d.child(div().text_size(px(12.)).text_color(p.faint).child("s"))
         })

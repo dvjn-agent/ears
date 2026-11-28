@@ -1,7 +1,6 @@
 // The main window: title bar with the three tabs, the tab's content, and a
 // toast. Closing it only closes the window; the tray brings it back.
 
-use gpui_kit::component::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -30,11 +29,9 @@ impl MainView {
         let subs = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
             // Follow the system light/dark setting live.
-            window.observe_window_appearance(|window, cx| {
-                Theme::change(super::appearance(window), None, cx)
-            }),
+            window.observe_window_appearance(super::sync_theme),
         ];
-        Theme::change(super::appearance(window), None, cx);
+        super::sync_theme(window, cx);
         Self {
             settings: SettingsInputs::new(window, cx),
             open_menu: None,

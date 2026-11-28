@@ -53,6 +53,20 @@ pub fn is_dark(window: &Window) -> bool {
     )
 }
 
+/// Follow the system appearance and give gpui-component's inputs the
+/// palette's colors; its own theme leaves them nearly invisible on our cards.
+pub fn sync_theme(window: &mut Window, cx: &mut App) {
+    use gpui_kit::component::Theme;
+    Theme::change(appearance(window), None, cx);
+    let p = palette(window);
+    Theme::update(cx, |t| {
+        t.background = p.bg.into();
+        t.foreground = p.text.into();
+        t.input = (if p.dark { p.line2 } else { p.line }).into();
+        t.ring = p.accent.into();
+    });
+}
+
 pub fn palette(window: &Window) -> Palette {
     palette_for(is_dark(window))
 }
@@ -367,6 +381,9 @@ pub fn dropdown(
                         let selected = c.value == current;
                         div()
                             .id((id, i + 2))
+                            // The scrolling list would otherwise shrink the
+                            // rows and clip their text.
+                            .flex_none()
                             .px(px(8.))
                             .py(px(4.))
                             .rounded(px(4.))
