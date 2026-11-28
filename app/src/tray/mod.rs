@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn tray_icons_decode() {
-        let (w, h, px) = decode_png(include_bytes!("../../../src-tauri/icons-tray/idle.png"));
+        let (w, h, px) = decode_png(include_bytes!("../../icons-tray/idle.png"));
         assert_eq!(px.len(), (w * h * 4) as usize);
     }
 }

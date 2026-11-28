@@ -1,5 +1,5 @@
 [package]
-name = "ears-gpui"
+name = "ears"
 version = "0.5.0"
 edition = "2024"
 description = "voice dictation app: press a shortcut, speak, and ears types or copies what you said"
@@ -11,7 +11,7 @@ name = "ears"
 path = "src/main.rs"
 
 [dependencies]
-ears-core = { path = "../../core" }
+ears-core = { path = "../core" }
 
 gpui-kit = "=0.11.0"
 async-channel = "2"
@@ -36,7 +36,7 @@ interprocess = "2"
 [dev-dependencies]
 gpui-kit = { version = "=0.11.0", features = ["test-support"] }
 
-# Installers: `cargo packager -p ears-gpui --release` after a release build
+# Installers: `cargo packager -p ears --release` after a release build
 # (see .github/workflows/release.yml). It makes the deb, AppImage, dmg, msi
 # and NSIS setup; the rpm comes from cargo-generate-rpm below.
 [package.metadata.packager]
@@ -49,15 +49,15 @@ authors = ["dvjn"]
 publisher = "dvjn"
 copyright = "Copyright © 2026 dvjn"
 category = "Productivity"
-license-file = "../../LICENSE"
-out-dir = "../../target/packager"
+license-file = "../LICENSE"
+out-dir = "../target/packager"
 binaries = [{ path = "ears", main = true }]
 icons = [
-  "../src-tauri/icons/32x32.png",
-  "../src-tauri/icons/128x128.png",
-  "../src-tauri/icons/128x128@2x.png",
-  "../src-tauri/icons/icon.icns",
-  "../src-tauri/icons/icon.ico",
+  "icons/32x32.png",
+  "icons/128x128.png",
+  "icons/128x128@2x.png",
+  "icons/icon.icns",
+  "icons/icon.ico",
 ]
 
 [package.metadata.packager.deb]
@@ -72,14 +72,14 @@ depends = [
   "libvulkan1",
   "libwayland-client0",
 ]
-files = { "../systemd/ears.service" = "usr/lib/systemd/user/ears.service" }
+files = { "systemd/ears.service" = "usr/lib/systemd/user/ears.service" }
 
 [package.metadata.packager.macos]
 minimum-system-version = "10.15"
 # The microphone usage description: without it macOS refuses the mic.
 info-plist-path = "packaging/Info.plist"
 
-# `cargo generate-rpm -p app/gpui` after a release build (paths from the
+# `cargo generate-rpm -p app` after a release build (paths from the
 # workspace root).
 [package.metadata.generate-rpm]
 name = "ears"
@@ -88,10 +88,10 @@ license = "MIT"
 url = "https://github.com/dvjn/ears"
 assets = [
   { source = "target/release/ears", dest = "/usr/bin/ears", mode = "755" },
-  { source = "app/gpui/packaging/ears.rpm.desktop", dest = "/usr/share/applications/ears.desktop", mode = "644" },
-  { source = "app/src-tauri/icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/ears.png", mode = "644" },
-  { source = "app/src-tauri/icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/ears.png", mode = "644" },
-  { source = "app/src-tauri/icons/128x128@2x.png", dest = "/usr/share/icons/hicolor/256x256@2/apps/ears.png", mode = "644" },
+  { source = "app/packaging/ears.rpm.desktop", dest = "/usr/share/applications/ears.desktop", mode = "644" },
+  { source = "app/icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/ears.png", mode = "644" },
+  { source = "app/icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/ears.png", mode = "644" },
+  { source = "app/icons/128x128@2x.png", dest = "/usr/share/icons/hicolor/256x256@2/apps/ears.png", mode = "644" },
   { source = "app/systemd/ears.service", dest = "/usr/lib/systemd/user/ears.service", mode = "644" },
   { source = "LICENSE", dest = "/usr/share/licenses/ears/LICENSE", mode = "644", doc = true },
 ]

@@ -10,14 +10,13 @@ use super::{TrayMsg, decode_png, last_result_label, start_stop_label};
 // black-on-clear mark; elsewhere the mark is grey with a red dot while
 // recording.
 #[cfg(target_os = "macos")]
-const IDLE_ICON: &[u8] = include_bytes!("../../../src-tauri/icons-tray/idle-template.png");
+const IDLE_ICON: &[u8] = include_bytes!("../../icons-tray/idle-template.png");
 #[cfg(target_os = "macos")]
-const RECORDING_ICON: &[u8] =
-    include_bytes!("../../../src-tauri/icons-tray/recording-template.png");
+const RECORDING_ICON: &[u8] = include_bytes!("../../icons-tray/recording-template.png");
 #[cfg(not(target_os = "macos"))]
-const IDLE_ICON: &[u8] = include_bytes!("../../../src-tauri/icons-tray/idle.png");
+const IDLE_ICON: &[u8] = include_bytes!("../../icons-tray/idle.png");
 #[cfg(not(target_os = "macos"))]
-const RECORDING_ICON: &[u8] = include_bytes!("../../../src-tauri/icons-tray/recording.png");
+const RECORDING_ICON: &[u8] = include_bytes!("../../icons-tray/recording.png");
 const TEMPLATE: bool = cfg!(target_os = "macos");
 
 pub struct Tray {

@@ -115,17 +115,17 @@ jobs:
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
-        run: cargo build --release --locked -p ears-gpui ${TARGET:+--target "$TARGET"}
+        run: cargo build --release --locked -p ears ${TARGET:+--target "$TARGET"}
 
       - name: Package
         env:
           TARGET: ${{ matrix.target }}
           FORMATS: ${{ matrix.formats }}
-        run: cargo packager -p ears-gpui --release ${TARGET:+--target "$TARGET"} -f "$FORMATS"
+        run: cargo packager -p ears --release ${TARGET:+--target "$TARGET"} -f "$FORMATS"
 
       - name: Package the rpm
         if: matrix.platform == 'ubuntu-22.04'
-        run: cargo generate-rpm -p app/gpui
+        run: cargo generate-rpm -p app
 
       - name: Collect the assets
         env:

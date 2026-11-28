@@ -34,11 +34,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
             libasound2-dev \
-            patchelf \
             libfontconfig-dev \
             libfreetype-dev \
             libwayland-dev \
@@ -46,7 +42,7 @@ jobs:
             libx11-xcb-dev \
             libxcb1-dev
 
-      - name: Setup toolchain (rust, node, pnpm)
+      - name: Setup toolchain (rust, cmake)
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5
         with:
           version: ${{ env.MISE_VERSION }}
@@ -68,15 +64,15 @@ jobs:
 
       - name: clippy
         if: matrix.platform == 'ubuntu-22.04'
-        run: cargo clippy -p ears -p ears-core -p ears-gpui --all-targets -- -D warnings
+        run: cargo clippy -p ears -p ears-core --all-targets -- -D warnings
 
       - name: test
         if: matrix.platform == 'ubuntu-22.04'
-        run: cargo test -p ears -p ears-core -p ears-gpui
+        run: cargo test -p ears -p ears-core
 
       - name: cargo check
         if: matrix.platform != 'ubuntu-22.04'
-        run: cargo check -p ears -p ears-core -p ears-gpui --all-targets
+        run: cargo check -p ears -p ears-core --all-targets
 
   servers:
     # The servers build whisper.cpp and llama.cpp from the submodules in

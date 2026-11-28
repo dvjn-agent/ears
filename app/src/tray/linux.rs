@@ -76,12 +76,9 @@ fn icon(bytes: &[u8]) -> ksni::Icon {
 }
 
 static IDLE: LazyLock<ksni::Icon> =
-    LazyLock::new(|| icon(include_bytes!("../../../src-tauri/icons-tray/idle.png")));
-static RECORDING: LazyLock<ksni::Icon> = LazyLock::new(|| {
-    icon(include_bytes!(
-        "../../../src-tauri/icons-tray/recording.png"
-    ))
-});
+    LazyLock::new(|| icon(include_bytes!("../../icons-tray/idle.png")));
+static RECORDING: LazyLock<ksni::Icon> =
+    LazyLock::new(|| icon(include_bytes!("../../icons-tray/recording.png")));
 
 impl ksni::Tray for EarsTray {
     fn id(&self) -> String {
