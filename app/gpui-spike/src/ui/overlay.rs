@@ -70,7 +70,13 @@ pub fn open(cx: &mut App) {
 
 pub fn close(cx: &mut App) {
     if let Some(h) = ears(cx).update(cx, |e, _| e.overlay.take()) {
-        let _ = h.update(cx, |_, w, _| w.remove_window());
+        // Deferred: when the overlay's own stop button triggers this, the
+        // overlay window is mid-dispatch and can't be updated yet.
+        cx.defer(move |cx| {
+            if let Err(err) = h.update(cx, |_, w, _| w.remove_window()) {
+                eprintln!("overlay: close failed: {err:#}");
+            }
+        });
     }
 }
 
