@@ -9,6 +9,7 @@
 //! - [`Shell`] does what only the desktop shell can: the overlay window, the
 //!   tray, the main window, the clipboard and notifications.
 //! - [`Store`] keeps the settings and says where the app's data lives.
+//!   [`FileStore`] is one in the app's data directory.
 //!
 //! Typing at the cursor (enigo), the microphone (cpal), screen OCR and the
 //! history file need no UI and live here.
@@ -18,6 +19,7 @@
 
 mod cleanup;
 mod engine;
+mod file_store;
 mod history;
 mod http;
 pub mod mics;
@@ -32,6 +34,7 @@ mod typing;
 use std::path::PathBuf;
 
 pub use engine::{Engine, Status};
+pub use file_store::{default_data_dir, FileStore, APP_ID};
 pub use http::validate_base_url;
 pub use providers::{ProviderStatus, Role};
 pub use settings::{CaptureMethod, ProviderKind, Server, Settings};

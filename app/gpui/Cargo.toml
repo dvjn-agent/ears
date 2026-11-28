@@ -1,0 +1,37 @@
+[package]
+name = "ears-gpui"
+version = "0.5.0"
+edition = "2024"
+description = "voice dictation app: press a shortcut, speak, and ears types or copies what you said"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "ears-gpui"
+path = "src/main.rs"
+
+[dependencies]
+ears-core = { path = "../../core" }
+
+gpui-kit = "=0.11.0"
+async-channel = "2"
+# The core's async work runs on tokio; the app owns the runtime.
+tokio = { version = "1", features = ["rt-multi-thread"] }
+arboard = { version = "3.6", features = ["wayland-data-control"] }
+notify-rust = "4"
+png = "0.17"
+serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The tray over D-Bus (StatusNotifierItem), on its own thread.
+ksni = { version = "=0.3.8", default-features = false, features = ["async-io", "blocking"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tray-icon = "0.25"
+
+[target.'cfg(windows)'.dependencies]
+interprocess = "2"
+
+# Headless checks (`cargo test`): GPUI's test platform, no display.
+[dev-dependencies]
+gpui-kit = { version = "=0.11.0", features = ["test-support"] }

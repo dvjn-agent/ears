@@ -1,5 +1,5 @@
 [workspace]
-members = ["app/src-tauri", "core", "stt", "llm"]
+members = ["app/src-tauri", "app/gpui", "core", "stt", "llm"]
 resolver = "3"
 
 [profile.release]
