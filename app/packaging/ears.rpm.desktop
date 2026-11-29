@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=Office;
+Comment=voice dictation app
+Exec=ears
+Icon=ears
+Name=ears
+StartupWMClass=dev.dvjn.ears
+Terminal=false
+Type=Application

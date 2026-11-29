@@ -9,16 +9,15 @@
       "include-component-in-tag": false,
       "skip-changelog": true,
       "extra-files": [
-        { "type": "toml", "path": "app/src-tauri/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "app/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "core/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "stt/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "llm/Cargo.toml", "jsonpath": "$.package.version" },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value==='ears' || @.name.value==='ears-stt' || @.name.value==='ears-llm')].version"
+          "jsonpath": "$.package[?(@.name.value==='ears' || @.name.value==='ears-core' || @.name.value==='ears-stt' || @.name.value==='ears-llm')].version"
         },
-        { "type": "json", "path": "app/package.json", "jsonpath": "$.version" },
-        { "type": "json", "path": "app/src-tauri/tauri.conf.json", "jsonpath": "$.version" },
         { "type": "generic", "path": "packaging/ears/PKGBUILD" },
         { "type": "generic", "path": "packaging/ears-stt/PKGBUILD" },
         { "type": "generic", "path": "packaging/ears-llm/PKGBUILD" }

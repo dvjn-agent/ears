@@ -258,14 +258,21 @@ the clean-up fails, ears falls back to the raw transcript.
 
 ## develop
 
-install tauri's [prerequisites](https://tauri.app/start/prerequisites/) for
-your os, then:
+the app (`app/`) is a [gpui](https://www.gpui.rs) front end over its backend
+crate (`core/`). on linux, install the headers it builds against (debian and
+ubuntu: `libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev
+libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev`); at runtime it needs a
+vulkan driver. then:
 
 ```sh
-mise install                      # rust, node, pnpm, cmake
-cd app && pnpm install && pnpm tauri dev
-cargo test -p ears                  # the app
+mise install                       # rust, cmake
+EARS_SHOW=1 cargo run -p ears      # opens the main window at start
+cargo test -p ears -p ears-core    # the app and its backend
 ```
+
+installers come from [cargo-packager](https://github.com/crabnebula-dev/cargo-packager)
+(`cargo packager -p ears --release` after `cargo build --release -p ears`)
+and, for the rpm, `cargo generate-rpm -p app`.
 
 the servers build on linux only:
 

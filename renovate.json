@@ -40,18 +40,6 @@
       }
     },
     {
-      "description": "Frontend packages share one PR",
-      "matchManagers": ["npm"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "npm packages"
-    },
-    {
-      "description": "Tauri's crates and npm packages move together; the build rejects mismatched minor versions",
-      "matchPackageNames": ["tauri", "tauri-build", "tauri-plugin-*", "@tauri-apps/**"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "tauri"
-    },
-    {
       "description": "Runner images stay put: CI conditions match ubuntu-22.04, and release builds use it for an older glibc",
       "matchDatasources": ["github-runners"],
       "enabled": false
@@ -76,7 +64,7 @@
     },
     {
       "description": "What ships in the app gets the deps type, which release-please lists under Dependencies",
-      "matchManagers": ["cargo", "npm"],
+      "matchManagers": ["cargo"],
       "semanticCommitType": "deps",
       "semanticCommitScope": null
     },
