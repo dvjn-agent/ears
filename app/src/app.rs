@@ -93,9 +93,14 @@ pub fn role_index(role: Role) -> usize {
 
 /// Main-window waveform bar heights in px, left side (the right mirrors it).
 pub const BARS: [f32; 11] = [8., 12., 10., 16., 14., 22., 18., 28., 24., 34., 40.];
-/// Overlay waveform: one bar per 120 ms of the loudest level.
+/// Overlay waveform: a new bar every 120 ms, scrolling in from the right.
 pub const OVERLAY_BARS: usize = 80;
-const SAMPLE: Duration = Duration::from_millis(120);
+const BAR_SECS: f32 = 0.12;
+/// Level updates (~30 ms of audio each) per bar.
+const LEVELS_PER_BAR: u32 = 4;
+/// Finished bars waiting to scroll in; past this the waveform catches up so
+/// it never lags the voice by more than a few bars.
+const MAX_PENDING_BARS: usize = 3;
 const FRAME: Duration = Duration::from_millis(33);
 const PREFERRED_MODEL: [&str; 2] = ["medium.en", "granite-4.2-3b"];
 
@@ -128,7 +133,11 @@ pub struct Ears {
     pub shown: [f32; BARS.len() * 2],
     pub overlay_levels: VecDeque<f32>,
     peak: f32,
-    last_sample: Instant,
+    peak_levels: u32,
+    /// Bars built from the audio, waiting for their turn to scroll in.
+    pending_bars: VecDeque<f32>,
+    /// How far the newest bar has scrolled in, 0..1.
+    pub overlay_scroll: f32,
     /// The overlay's stop button is off while the dictation finishes.
     pub overlay_busy: bool,
     /// The overlay's microphone picker, with the mics to offer.
@@ -188,7 +197,9 @@ impl Ears {
             shown: [0.14; BARS.len() * 2],
             overlay_levels: VecDeque::from(vec![0.0; OVERLAY_BARS]),
             peak: 0.0,
-            last_sample: Instant::now(),
+            peak_levels: 0,
+            pending_bars: VecDeque::new(),
+            overlay_scroll: 0.0,
             overlay_busy: false,
             overlay_mics: None,
             status: [
@@ -262,6 +273,9 @@ impl Ears {
                 self.partial.clear();
                 self.overlay_levels.iter_mut().for_each(|l| *l = 0.0);
                 self.peak = 0.0;
+                self.peak_levels = 0;
+                self.pending_bars.clear();
+                self.overlay_scroll = 0.0;
                 self.started = None;
                 self.overlay_busy = false;
                 self.overlay_mics = None;
@@ -273,6 +287,14 @@ impl Ears {
             Event::MicLevel(rms) => {
                 self.level = to_level(rms);
                 self.peak = self.peak.max(self.level);
+                self.peak_levels += 1;
+                if self.peak_levels == LEVELS_PER_BAR {
+                    if self.started.is_some() {
+                        self.pending_bars.push_back(self.peak);
+                    }
+                    self.peak = 0.0;
+                    self.peak_levels = 0;
+                }
                 return; // the ticker repaints
             }
             Event::SilenceCountdown(left) => {
@@ -337,10 +359,9 @@ impl Ears {
     }
 
     /// Animate the waveforms while recording: the main window's bars follow
-    /// the level with a wobble, the overlay samples the peak every 120 ms.
+    /// the level with a wobble.
     fn start_ticker(&mut self, cx: &mut Context<Self>) {
         let start = Instant::now();
-        self.last_sample = start;
         self.ticker = Some(cx.spawn(async move |this, cx| {
             let mut last = Instant::now();
             loop {
@@ -365,7 +386,7 @@ impl Ears {
         }));
     }
 
-    fn tick(&mut self, t: f32, dt: f32) {
+    pub(crate) fn tick(&mut self, t: f32, dt: f32) {
         for (i, shown) in self.shown.iter_mut().enumerate() {
             let i = i as f32;
             let wobble = 0.6 + 0.4 * (t * (6.0 + (i % 7.0) * 1.3) + i * 2.1).sin();
@@ -373,11 +394,22 @@ impl Ears {
             let rate = if goal > *shown { 30.0 } else { 8.0 };
             *shown += (goal - *shown) * (1.0 - (-rate * dt).exp());
         }
-        if !self.overlay_busy && self.started.is_some() && self.last_sample.elapsed() >= SAMPLE {
-            self.last_sample = Instant::now();
-            self.overlay_levels.pop_front();
-            self.overlay_levels.push_back(self.peak);
-            self.peak = 0.0;
+        if !self.overlay_busy && self.started.is_some() {
+            // Bars are built per 120 ms of audio, which can arrive in bursts,
+            // and scroll in at a steady 120 ms each; a step with no bar ready
+            // draws silence rather than stopping.
+            while self.pending_bars.len() > MAX_PENDING_BARS {
+                self.overlay_levels.pop_front();
+                self.overlay_levels
+                    .push_back(self.pending_bars.pop_front().unwrap());
+            }
+            self.overlay_scroll += dt / BAR_SECS;
+            while self.overlay_scroll >= 1.0 {
+                self.overlay_scroll -= 1.0;
+                self.overlay_levels.pop_front();
+                self.overlay_levels
+                    .push_back(self.pending_bars.pop_front().unwrap_or(0.0));
+            }
         }
     }
 
