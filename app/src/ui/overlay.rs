@@ -343,25 +343,44 @@ impl Render for Overlay {
     }
 }
 
-/// The level history, newest on the right. Until the microphone is heard
-/// there is nothing to draw, and no clock, so nobody speaks into a
-/// microphone that isn't on yet.
+/// Bar width plus gap: the distance the waveform scrolls per bar.
+const BAR_PITCH: f32 = 6.;
+
+/// The level history, newest on the right, sliding left as each bar scrolls
+/// in. Until the microphone is heard there is nothing to draw, and no clock,
+/// so nobody speaks into a microphone that isn't on yet.
 fn waveform(e: &Ears, busy: bool, p: &Palette) -> Div {
-    let area = div().flex_1().min_w_0().h(px(32.)).flex().items_center();
+    let area = div()
+        .flex_1()
+        .min_w_0()
+        .h(px(32.))
+        .relative()
+        .overflow_hidden();
     if e.started.is_none() {
         return area
+            .flex()
+            .items_center()
             .text_size(px(13.))
             .text_color(p.faint)
             .child("Starting the microphone…");
     }
     let color = if busy { p.line2 } else { p.accent };
-    area.justify_between()
-        .children(e.overlay_levels.iter().map(|v| {
-            div()
-                .w(px(3.))
-                .h(px((3. + v * 29.).round()))
-                .flex_none()
-                .rounded(px(2.))
-                .bg(color)
-        }))
+    area.child(
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(px(-(1. - e.overlay_scroll) * BAR_PITCH))
+            .flex()
+            .items_center()
+            .gap(px(BAR_PITCH - 3.))
+            .children(e.overlay_levels.iter().map(|v| {
+                div()
+                    .w(px(3.))
+                    .h(px((3. + v * 29.).round()))
+                    .flex_none()
+                    .rounded(px(2.))
+                    .bg(color)
+            })),
+    )
 }

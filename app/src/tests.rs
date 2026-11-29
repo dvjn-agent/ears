@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use ears_core::{Engine, Event, FileStore, Phase, TranscriptionError};
 use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
-use crate::app::{Dict, Ears, Pane, Tab, ears};
+use crate::app::{Dict, Ears, Pane, Tab, ears, to_level};
 use crate::host::{Host, Msg};
 use crate::ui::main::MainView;
 use crate::ui::overlay::Overlay;
@@ -49,6 +49,37 @@ fn the_timer_waits_for_the_microphone(cx: &mut TestAppContext) {
     // The next session starts over.
     apply(&state, cx, Event::LiveReset);
     assert!(state.read_with(cx, |e, _| e.started.is_none()));
+}
+
+#[gpui_kit::test]
+fn overlay_bars_scroll_in_at_a_steady_pace(cx: &mut TestAppContext) {
+    let (state, _rx) = setup(cx);
+    let tail = |cx: &mut TestAppContext| -> Vec<f32> {
+        state.read_with(cx, |e, _| {
+            e.overlay_levels.iter().rev().take(3).copied().collect()
+        })
+    };
+    let tick = |cx: &mut TestAppContext| state.update(cx, |e, _| e.tick(0.0, 0.12));
+    apply(&state, cx, Event::LiveReset);
+    // Nothing before the microphone is heard.
+    for _ in 0..4 {
+        apply(&state, cx, Event::MicLevel(0.1));
+    }
+    tick(cx);
+    assert_eq!(tail(cx), vec![0.0; 3]);
+
+    apply(&state, cx, Event::Listening);
+    // A burst of 240 ms of audio makes two bars, which scroll in one per step.
+    for rms in [0.1, 0.01, 0.01, 0.01, 0.2, 0.01, 0.01, 0.01] {
+        apply(&state, cx, Event::MicLevel(rms));
+    }
+    tick(cx);
+    assert_eq!(tail(cx), vec![to_level(0.1), 0.0, 0.0]);
+    tick(cx);
+    assert_eq!(tail(cx), vec![to_level(0.2), to_level(0.1), 0.0]);
+    // With no audio waiting, the waveform keeps moving with silence.
+    tick(cx);
+    assert_eq!(tail(cx), vec![0.0, to_level(0.2), to_level(0.1)]);
 }
 
 #[gpui_kit::test]
