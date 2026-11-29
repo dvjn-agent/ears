@@ -101,11 +101,10 @@ jobs:
             libxcb1-dev \
             libfuse2
 
-      - name: Setup toolchain (rust, cmake, cargo-packager, cargo-generate-rpm)
+      - name: Install toolchain
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: rust cmake cargo:cargo-packager cargo:cargo-generate-rpm
           cache: true
 
       - name: Add the target
@@ -115,17 +114,17 @@ jobs:
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
-        run: cargo build --release --locked -p ears ${TARGET:+--target "$TARGET"}
+        run: mise run build
 
       - name: Package
         env:
           TARGET: ${{ matrix.target }}
           FORMATS: ${{ matrix.formats }}
-        run: cargo packager -p ears --release ${TARGET:+--target "$TARGET"} -f "$FORMATS"
+        run: mise run package
 
       - name: Package the rpm
         if: matrix.platform == 'ubuntu-22.04'
-        run: cargo generate-rpm -p app
+        run: mise run package-rpm
 
       - name: Collect the assets
         env:
@@ -171,11 +170,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libvulkan-dev glslc spirv-headers
 
-      - name: Setup toolchain (rust, cmake)
+      - name: Install toolchain
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: rust cmake
           cache: true
 
       - name: Build
