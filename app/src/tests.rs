@@ -39,6 +39,19 @@ fn apply(state: &Entity<Ears>, cx: &mut TestAppContext, event: Event) {
 }
 
 #[gpui_kit::test]
+fn the_timer_waits_for_the_microphone(cx: &mut TestAppContext) {
+    let (state, _rx) = setup(cx);
+    apply(&state, cx, Event::LiveReset);
+    apply(&state, cx, Event::Phase(Phase::Recording));
+    assert!(state.read_with(cx, |e, _| e.started.is_none()));
+    apply(&state, cx, Event::Listening);
+    assert!(state.read_with(cx, |e, _| e.started.is_some()));
+    // The next session starts over.
+    apply(&state, cx, Event::LiveReset);
+    assert!(state.read_with(cx, |e, _| e.started.is_none()));
+}
+
+#[gpui_kit::test]
 fn a_dictation_moves_through_the_phases(cx: &mut TestAppContext) {
     let (state, _rx) = setup(cx);
     let dict = |cx: &mut TestAppContext| state.read_with(cx, |e, _| e.dict);

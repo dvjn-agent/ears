@@ -76,6 +76,8 @@ pub enum Event {
     Phase(Phase),
     /// A new recording is about to show: clear the previous session's text.
     LiveReset,
+    /// The microphone sent its first audio: what is said from now on is heard.
+    Listening,
     /// Everything the live preview has transcribed so far.
     LiveCommit(String),
     /// The volatile tail after the committed preview text; empty clears it.

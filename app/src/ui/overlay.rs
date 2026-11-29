@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::dictate::partial_highlight;
-use super::{icon, palette};
+use super::{Palette, icon, palette};
 use crate::app::{Ears, ears, fmt_time};
 
 const W: f32 = 720.;
@@ -288,31 +288,17 @@ impl Render for Overlay {
                                 p.rec
                             })),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(32.))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .children(e.overlay_levels.iter().map(|v| {
-                                div()
-                                    .w(px(3.))
-                                    .h(px((3. + v * 29.).round()))
-                                    .flex_none()
-                                    .rounded(px(2.))
-                                    .bg(if busy { p.line2 } else { p.accent })
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.dim)
-                            .child(fmt_time(e.started.elapsed())),
-                    )
+                    .child(waveform(e, busy, &p))
+                    .when_some(e.started, |d, t| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.dim)
+                                .child(fmt_time(t.elapsed())),
+                        )
+                    })
                     .child(
                         div()
                             .id("mic")
@@ -355,4 +341,27 @@ impl Render for Overlay {
                     ),
             )
     }
+}
+
+/// The level history, newest on the right. Until the microphone is heard
+/// there is nothing to draw, and no clock, so nobody speaks into a
+/// microphone that isn't on yet.
+fn waveform(e: &Ears, busy: bool, p: &Palette) -> Div {
+    let area = div().flex_1().min_w_0().h(px(32.)).flex().items_center();
+    if e.started.is_none() {
+        return area
+            .text_size(px(13.))
+            .text_color(p.faint)
+            .child("Starting the microphone…");
+    }
+    let color = if busy { p.line2 } else { p.accent };
+    area.justify_between()
+        .children(e.overlay_levels.iter().map(|v| {
+            div()
+                .w(px(3.))
+                .h(px((3. + v * 29.).round()))
+                .flex_none()
+                .rounded(px(2.))
+                .bg(color)
+        }))
 }

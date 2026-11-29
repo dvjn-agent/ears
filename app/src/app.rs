@@ -119,7 +119,8 @@ pub struct Ears {
     pub committed: String,
     pub partial: String,
     pub last: String,
-    pub started: Instant,
+    /// When the microphone first sent audio; `None` until it does.
+    pub started: Option<Instant>,
     pub countdown: Option<u64>,
     pub error: String,
     pub level: f32,
@@ -180,7 +181,7 @@ impl Ears {
             dict: Dict::Idle,
             committed: String::new(),
             partial: String::new(),
-            started: Instant::now(),
+            started: None,
             countdown: None,
             error: String::new(),
             level: 0.0,
@@ -261,13 +262,14 @@ impl Ears {
                 self.partial.clear();
                 self.overlay_levels.iter_mut().for_each(|l| *l = 0.0);
                 self.peak = 0.0;
-                self.started = Instant::now();
+                self.started = None;
                 self.overlay_busy = false;
                 self.overlay_mics = None;
             }
             Event::LiveCommit(text) => self.committed = text,
             Event::LivePartial(text) => self.partial = text,
             Event::LiveError(message) => self.show_toast(format!("Live preview: {message}"), cx),
+            Event::Listening => self.started = Some(Instant::now()),
             Event::MicLevel(rms) => {
                 self.level = to_level(rms);
                 self.peak = self.peak.max(self.level);
@@ -322,7 +324,6 @@ impl Ears {
         let was = self.dict;
         self.dict = dict;
         if dict == Dict::Recording && was != Dict::Recording {
-            self.started = Instant::now();
             self.committed.clear();
             self.partial.clear();
             self.countdown = None;
@@ -372,7 +373,7 @@ impl Ears {
             let rate = if goal > *shown { 30.0 } else { 8.0 };
             *shown += (goal - *shown) * (1.0 - (-rate * dt).exp());
         }
-        if !self.overlay_busy && self.last_sample.elapsed() >= SAMPLE {
+        if !self.overlay_busy && self.started.is_some() && self.last_sample.elapsed() >= SAMPLE {
             self.last_sample = Instant::now();
             self.overlay_levels.pop_front();
             self.overlay_levels.push_back(self.peak);
