@@ -2,10 +2,41 @@
 members = ["app", "core", "stt", "llm"]
 resolver = "3"
 
+# Sized for the app: GPUI compiles its whole UI stack into the binary.
 [profile.release]
 strip = true
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# The servers run whisper.cpp and llama.cpp, built by their build scripts
+# from this level, and the OCR runs model inference: keep them fast, not small.
+[profile.release.package.ears-stt]
 opt-level = 3
-lto = "thin"
+
+[profile.release.package.ears-llm]
+opt-level = 3
+
+[profile.release.package.rten]
+opt-level = 3
+
+[profile.release.package.rten-gemm]
+opt-level = 3
+
+[profile.release.package.rten-vecmath]
+opt-level = 3
+
+[profile.release.package.rten-simd]
+opt-level = 3
+
+[profile.release.package.rten-tensor]
+opt-level = 3
+
+[profile.release.package.rten-imageproc]
+opt-level = 3
+
+[profile.release.package.ocrs]
+opt-level = 3
 
 # OCR is unusably slow unoptimized; keep it fast in debug builds too.
 [profile.dev.package.rten]
