@@ -26,7 +26,10 @@ pub fn status(e: &Ears, p: &Palette) -> (String, Option<Rgba>) {
                 Some(left) => format!("stopping in {left} s"),
                 None => e.mic_label(),
             };
-            (format!("{} · {tail}", fmt_time(e.started.elapsed())), None)
+            let time = e
+                .started
+                .map_or("Starting the mic…".into(), |t| fmt_time(t.elapsed()));
+            (format!("{time} · {tail}"), None)
         }
         Dict::Transcribing => ("Transcribing…".into(), None),
         Dict::Cleaning => ("Cleaning up…".into(), None),

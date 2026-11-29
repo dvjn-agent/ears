@@ -328,12 +328,6 @@ impl Engine {
         *self.recording.lock().unwrap() = RecordingState::Idle;
     }
 
-    fn show_live_overlay(&self) {
-        // Clear any text from a previous session before it becomes visible.
-        self.events.emit(Event::LiveReset);
-        self.shell.show_overlay();
-    }
-
     async fn start_live(self: &Arc<Self>) -> anyhow::Result<()> {
         let config = self.api_config();
         if config.base_url.is_empty() {
@@ -352,6 +346,9 @@ impl Engine {
             return Ok(());
         }
 
+        // Clear the previous session before this one can report anything,
+        // its first audio included.
+        self.events.emit(Event::LiveReset);
         let session = match session::start(config, self.events.clone()) {
             Ok(s) => s,
             Err(e) => {
@@ -371,7 +368,7 @@ impl Engine {
             session: Box::new(session),
         };
 
-        self.show_live_overlay();
+        self.shell.show_overlay();
         self.shell.set_tray_recording(true);
         self.events.emit(Event::Phase(Phase::Recording));
 

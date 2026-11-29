@@ -408,8 +408,15 @@ async fn run_vad_loop(
     let mut in_speech = false;
     let mut seg: Vec<f32> = Vec::new();
     let mut acc: Vec<f32> = Vec::new();
+    let mut listening = false;
 
     while let Some(chunk) = rx.recv().await {
+        // A microphone can deliver only zeros while it wakes up (a Bluetooth
+        // headset switching profiles, say): only real audio counts.
+        if !listening && chunk.iter().any(|s| *s != 0.0) {
+            listening = true;
+            events.emit(Event::Listening);
+        }
         if let Some(stx) = &stream_tx {
             let _ = stx.send(resampler.process(&chunk));
         }
