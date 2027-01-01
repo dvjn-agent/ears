@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ["fedora:44", "debian:13", "debian:12", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
+        system: ["fedora:44", "debian:13", "debian:12", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "archlinux:latest", "appimage=ubuntu:26.04", "appimage=ubuntu:22.04"]
         audio: [pulseaudio]
         include:
           - { system: "fedora:44", audio: pipewire }
@@ -50,7 +50,6 @@ jobs:
           path: ${{ env.OUT }}
 
   session:
-    if: false # published packages only
     # The unit in a real user manager, on the runner itself (Ubuntu 24.04).
     runs-on: ubuntu-24.04
     timeout-minutes: 20

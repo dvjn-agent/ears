@@ -155,7 +155,11 @@ if [ $mode = clean ]; then
     docker exec -d -u "$U" "${envs[@]}" "$C" timeout 8 vkcube; sleep 5; shot vkcube; sleep 4; user vulkaninfo --summary >"$OUT/$mode-vulkaninfo.txt" 2>&1
   fi
   start; shot start; ok "starts on a desktop" pid
-  seen Dictate && res PASS "main window is drawn" || res FAIL "main window is drawn"
+  if seen Dictate; then res PASS "main window is drawn"; else
+    res FAIL "main window is drawn with lavapipe $(root sh -c 'dpkg-query -W -f "\${Version}" mesa-vulkan-drivers 2>/dev/null')"
+    stop; root mv /usr/share/vulkan/icd.d /usr/share/vulkan/icd.off; start; shot start-opengl
+    seen Dictate && res INFO "the rest runs on OpenGL, where the window is drawn" || res FAIL "main window is drawn with OpenGL"
+  fi
   root sh -c "cat /proc/$(pid)/maps" | awk '/\.so/{print $6}' | sort -u >"$OUT/$mode-loaded.txt"
   p1=$(pid); user $BIN toggle; sleep 2.5; shot toggle; [ "$(pid)" = "$p1" ] && grep -q . <<<"$p1" && res PASS "toggle from a second process leaves one instance" || res FAIL "toggle: second instance"
   user $BIN toggle; sleep 4
