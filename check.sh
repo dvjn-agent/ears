@@ -15,11 +15,12 @@ R=$OUT/results.txt; WANT=$(cat "$D/speech.txt"); new_ver=$(printf '%s\n%s\n' 0.7
 res() { printf '%-5s %-9s %s\n' "$1" "$mode" "$2" | tee -a "$R"; }
 ok() { local n=$1; shift; if "$@"; then res PASS "$n"; else res FAIL "$n"; fi; }
 root() { docker exec -i -e DEBIAN_FRONTEND=noninteractive "$C" "$@"; }
+EXTRA=()
 envs=(-e HOME=$H -e DISPLAY=:99 -e XDG_RUNTIME_DIR=/run/user/$U -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$U/bus -e LANG=C.UTF-8 -e XDG_SESSION_TYPE=x11)
 user() { docker exec -i -u "$U" -w $H "${envs[@]}" "$C" "$@"; }
 shot() { import -window root "$OUT/$mode-$1.png" 2>/dev/null; }
 pid() { docker exec -u "$U" "$C" sh -c 'for p in /proc/[0-9]*; do case "$(readlink $p/exe 2>/dev/null)" in */ears|*/ears\ *) echo ${p#/proc/}; exit;; esac; done; exit 1'; }
-start() { docker exec -d -u "$U" -w $H "${envs[@]}" -e EARS_SHOW=1 -e RUST_BACKTRACE=1 "$C" sh -c "exec $BIN >>$H/ears.log 2>&1"; sleep "${1:-7}"; }
+start() { docker exec -d -u "$U" -w $H "${envs[@]}" ${EXTRA[@]+"${EXTRA[@]}"} -e EARS_SHOW=1 -e RUST_BACKTRACE=1 "$C" sh -c "exec $BIN >>$H/ears.log 2>&1"; sleep "${1:-7}"; }
 stop() { local p; p=$(pid) && root sh -c "kill $p"; sleep 2; }
 count() { root cat $DATA/history.json 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo 0; }
 last() { root cat $DATA/history.json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[0])' 2>/dev/null; }
@@ -68,7 +69,9 @@ install() {
     deb) root apt-get install -y --no-install-recommends "$pkg" ;;
     rpm) root dnf install -y --setopt=install_weak_deps=False "$pkg" ;;
     appimage) root install -o "$U" -m755 "$pkg" $H/ears.AppImage ;;
-    arch) # The README's commands. An older version is the same repository at that release.
+    arch) if [ -s "$D/pkgs/ears-$1-1-x86_64.pkg.tar.zst" ]; then
+        docker cp -q "$D/pkgs/ears-$1-1-x86_64.pkg.tar.zst" "$C:/"; root bash -c "yes '' | pacman -U /ears-$1-1-x86_64.pkg.tar.zst"; return; fi
+      # The README's commands. An older version is the same repository at that release.
       if [ "${repo_added:-}" = 1 ]; then
         root sed -i "s#^Server = https://github.com/dvjn/.*#Server = https://github.com/dvjn/ears/releases/latest/download#" /etc/pacman.conf
       else
@@ -141,12 +144,17 @@ if [ $mode = clean ]; then
   fi
   start 6; res INFO "start, lavapipe, nothing but dependencies: $(state | tr '\n' ';')"; shot strict
   pid >/dev/null && seen Dictate && res PASS "its dependencies are enough to start" || res FAIL "its dependencies are enough to start"; fresh
-  if [ $kind = arch ]; then
-    root pacman -S --noconfirm --needed ttf-roboto >/dev/null 2>&1; start 6; res INFO "start with Roboto as the only font: $(state | tr '\n' ';')"; fresh
-  fi
+  # Fonts: only Roboto, which GPUI doesn't look for, and none at all.
+  root sh -c 'mv /usr/share/fonts /usr/share/fonts.off 2>/dev/null; mkdir -p /usr/share/fonts'
+  start 6; res INFO "start with no font: $(state | tr '\n' ';')"; fresh
+  docker cp -q "$(find /usr/share/fonts -name Roboto-Regular.ttf | head -1)" "$C:/usr/share/fonts/Roboto-Regular.ttf"; root chmod 644 /usr/share/fonts/Roboto-Regular.ttf
+  start 6; shot roboto; pid >/dev/null && seen Dictate && res PASS "only Roboto installed: starts and draws" || res FAIL "only Roboto installed: $(state | tr '\n' ';')"
+  user $BIN toggle; sleep 2.5; shot roboto-overlay; user $BIN toggle; sleep 4; click Settings; shot roboto-settings; fresh
+  root sh -c 'rm -r /usr/share/fonts; mv /usr/share/fonts.off /usr/share/fonts 2>/dev/null'
   baseline >"$OUT/$mode-baseline.log" 2>&1; [ $kind = appimage ] && libs " on a desktop"
   root mv /usr/share/vulkan/icd.d /usr/share/vulkan/icd.off
-  start 6; res INFO "a desktop without a Vulkan driver or OpenGL: $(state | tr '\n' ';')"; fresh
+  n=$(wc -l < "$D/logs/sni.log"); start 6; res INFO "a desktop without a Vulkan driver or OpenGL: $(state | tr '\n' ';')"
+  tail -n +$((n + 1)) "$D/logs/sni.log" | grep '^notify' | grep -q 'Vulkan' && res PASS "says so in a notification" || res FAIL "no window and no notification"; fresh
   case $kind in deb|appimage) root apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri libgles2 libgbm1 ;; rpm) root dnf install -y --setopt=install_weak_deps=False mesa-libEGL mesa-dri-drivers mesa-libgbm ;; arch) root pacman -S --noconfirm --needed mesa libglvnd ;; esac >"$OUT/$mode-gl.log" 2>&1
   start 6; shot opengl; seen Dictate && d="window drawn" || d="window not drawn"; res INFO "a desktop with OpenGL but no Vulkan driver: $d; $(state | tr '\n' ';')"; fresh
   root mv /usr/share/vulkan/icd.off /usr/share/vulkan/icd.d
@@ -169,6 +177,13 @@ if [ $mode = clean ]; then
   stop; root install -d -o "$U" $DATA; root sh -c "cat >$DATA/settings.json; chown -R $U $H/.local" <"$here/settings.json"
   start; shot server; dictate server toggle; dictate server-silence silence; dictate server-tray tray
   pactl set-default-source quietmic; dictate server-chosen-mic toggle; pactl set-default-source testmic
+
+  # No CA certificates: the http server still works, https says why not.
+  stop; root cp $DATA/settings.json /settings.bak; EXTRA=(-e SSL_CERT_FILE=/dev/null -e SSL_CERT_DIR=/nonexistent)
+  start; dictate "no-certificates, http server" toggle; stop
+  root sh -c "sed -i 's#http://172.17.0.1:13278/v1#https://api.openai.com/v1#; s#\"kind\": \"ears\"#\"kind\": null#' $DATA/settings.json"
+  start; click Settings; shot nocerts-https; seen install ca && res PASS "no-certificates, https server: says what to install" || res FAIL "no-certificates, https server: $(root grep -cE panicked $H/ears.log) panics in the log"
+  stop; EXTRA=(); root cp /settings.bak $DATA/settings.json; root chown "$U" $DATA/settings.json; start
 
   if [ "$new_ver" = 0.7.0 ]; then
     click Settings; shot settings

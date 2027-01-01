@@ -1,17 +1,23 @@
 name: candidate
-# The deb and rpm from a release tag that isn't published yet, built as
-# release.yml builds them.
+# Packages from a ref that isn't published, built as release.yml builds them,
+# and then checked: before is the release tag, after is the branch.
 on:
   push:
-    branches: [linux-candidate]
+    branches: [startup-checks]
 permissions:
   contents: read
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: before, repo: dvjn/ears, ref: v0.7.0 }
+          - { name: after, repo: dvjn-agent/ears, ref: startup-fixes }
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-        with: { repository: dvjn/ears, ref: v0.7.0, lfs: true }
+        with: { repository: "${{ matrix.repo }}", ref: "${{ matrix.ref }}", lfs: true }
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig-dev libfreetype-dev \
@@ -20,6 +26,62 @@ jobs:
       - run: mise run build
       - run: FORMATS=deb mise run package
       - run: mise run package-rpm
-      - run: mkdir pkgs && cp target/packager/*.deb target/generate-rpm/*.rpm pkgs/ && ls -l pkgs
+      - run: mkdir pkgs && cp target/packager/*.deb target/generate-rpm/*.rpm pkgs/ && cp -r packaging/ears LICENSE pkgs/ && ls -l pkgs
       - uses: actions/upload-artifact@v4
-        with: { name: pkgs, path: pkgs }
+        with: { name: "bin-${{ matrix.name }}", path: pkgs }
+      - if: matrix.name == 'after'
+        run: cargo fmt --all --check; cargo clippy --locked -p ears -p ears-core --all-targets -- -D warnings && cargo test --locked -p ears -p ears-core
+
+  arch:
+    needs: build
+    if: always()
+    strategy:
+      matrix:
+        name: [before, after]
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: "bin-${{ matrix.name }}", path: pkgs }
+      - run: |
+          cp pkgs/*.deb pkgs/ears/; cp pkgs/LICENSE pkgs/ears/LICENSE-0.7.0
+          useradd -m builder; chown -R builder pkgs
+          su builder -c 'cd pkgs/ears && makepkg --nodeps --noconfirm'
+          mv pkgs/ears/*.pkg.tar.zst pkgs/; rm -r pkgs/ears pkgs/LICENSE; ls -l pkgs
+      - uses: actions/upload-artifact@v4
+        with: { name: "pkgs-${{ matrix.name }}", path: pkgs }
+
+  check:
+    needs: arch
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["fedora:44", "debian:13", "debian:12", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "archlinux:latest"]
+        name: [before, after]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SYSTEM: ${{ matrix.system }}
+      WHICH: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "DESK=$RUNNER_TEMP/desk" >> "$GITHUB_ENV"; echo "OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+          echo "STT_VERSION=0.6.2" >> "$GITHUB_ENV"; echo "NAME=$(tr ':=' '--' <<<"$SYSTEM")-$WHICH" >> "$GITHUB_ENV"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb openbox dbus python3-dbus python3-gi pulseaudio pulseaudio-utils \
+            xdotool xclip imagemagick tesseract-ocr tesseract-ocr-eng ffmpeg libvulkan1 libglib2.0-bin fonts-roboto-unhinted >/dev/null
+      - run: ./desk.sh
+        timeout-minutes: 6
+      - uses: actions/download-artifact@v4
+        with: { name: "pkgs-${{ matrix.name }}", path: "${{ runner.temp }}/desk/pkgs" }
+      - run: ./check.sh "$SYSTEM" clean 0.7.0
+      - if: always()
+        run: ./check.sh "$SYSTEM" upgrade 0.6.2 0.7.0
+      - if: always()
+        run: cp "$DESK"/logs/*.log "$OUT"/ || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ env.NAME }}", path: "${{ env.OUT }}" }
