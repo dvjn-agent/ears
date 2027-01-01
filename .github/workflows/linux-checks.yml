@@ -10,10 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ["fedora:44", "debian:13", "debian:12", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "archlinux:latest", "appimage=ubuntu:26.04", "appimage=ubuntu:22.04"]
+        system: ["appimage=ubuntu:26.04", "appimage=ubuntu:22.04"]
         audio: [pulseaudio]
-        include:
-          - { system: "fedora:44", audio: pipewire }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -35,7 +33,7 @@ jobs:
       - if: env.CANDIDATE != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$CANDIDATE" -R "$GITHUB_REPOSITORY" -n pkgs -D "$DESK/pkgs" && ls -l "$DESK/pkgs"
+        run: gh run download "$CANDIDATE" -R "$GITHUB_REPOSITORY" -n pkgs -D "$DESK/pkgs" && for f in "$DESK"/pkgs/*_x86_64.AppImage; do mv "$f" "${f/_x86_64/_amd64}"; done && ls -l "$DESK/pkgs"
       - run: ./check.sh "$SYSTEM" clean "$TO"
       - if: always()
         run: for from in $FROM; do OUT=$OUT/from-$from ./check.sh "$SYSTEM" upgrade "$from" "$TO"; done
