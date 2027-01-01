@@ -1,0 +1,40 @@
+name: linux-checks
+on:
+  push:
+    branches: [linux-checks]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["fedora:44", "debian:13", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "archlinux:latest", "appimage=ubuntu:26.04", "appimage=ubuntu:22.04"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SYSTEM: ${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          . ./versions
+          echo "FROM=$FROM" >> "$GITHUB_ENV"; echo "TO=$TO" >> "$GITHUB_ENV"; echo "STT_VERSION=$STT_VERSION" >> "$GITHUB_ENV"
+          echo "DESK=$RUNNER_TEMP/desk" >> "$GITHUB_ENV"; echo "OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+          echo "NAME=$(tr ':=' '--' <<<"$SYSTEM")" >> "$GITHUB_ENV"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb openbox dbus python3-dbus python3-gi pulseaudio pulseaudio-utils \
+            xdotool xclip imagemagick tesseract-ocr tesseract-ocr-eng ffmpeg libvulkan1 libglib2.0-bin >/dev/null
+      - run: ./desk.sh
+      - run: ./check.sh "$SYSTEM" clean "$TO"
+      - if: always()
+        run: ./check.sh "$SYSTEM" upgrade "$FROM" "$TO"
+      - if: always()
+        run: |
+          cp "$DESK"/logs/*.log "$OUT"/ || true
+          { echo '```'; cat "$OUT/results.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.OUT }}

@@ -1,0 +1,24 @@
+{
+  "settings": {
+    "stt_servers": [
+      {"id": "local", "name": "This computer", "url": "http://localhost:13278/v1", "api_key": "", "model": "", "kind": null},
+      {"id": "gpu", "name": "Lab server", "url": "http://172.17.0.1:13278/v1", "api_key": "test-key-123", "model": "whisper-base.en", "kind": "ears"}
+    ],
+    "stt_selected": "gpu",
+    "cleanup_enabled": false,
+    "llm_servers": [
+      {"id": "llm", "name": "Cleaner", "url": "https://llm.invalid/v1", "api_key": "llm-key-456", "model": "some-model", "kind": "openai"}
+    ],
+    "llm_selected": "llm",
+    "postprocess_use_screenshot": true,
+    "screenshot_method": "portal",
+    "postprocess_prompt": "My own prompt.",
+    "input_device": "pulseaudio:testmic",
+    "language": "en",
+    "max_duration_secs": 90,
+    "silence_stop_secs": 4,
+    "auto_type": false,
+    "auto_copy": true,
+    "history_limit": 25
+  }
+}

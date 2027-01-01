@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# check.sh SYSTEM clean VERSION | SYSTEM upgrade FROM TO
+# SYSTEM: IMAGE for deb/rpm/arch, or appimage=IMAGE. Results in $OUT.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+sys=$1 mode=$2 from=$3 to=${4:-$3}
+D=${DESK:?} OUT=${OUT:?}; mkdir -p "$OUT"
+export XDG_RUNTIME_DIR=$D/run DISPLAY=:99 DBUS_SESSION_BUS_ADDRESS=unix:path=$D/run/bus
+img=${sys#appimage=}
+case $sys in appimage=*) kind=appimage ;; fedora*) kind=rpm ;; arch*) kind=arch ;; *) kind=deb ;; esac
+U=$(id -u) C=ears-check-$$ H=/home/tester DATA=/home/tester/.local/share/dev.dvjn.ears
+BIN=ears; [ $kind = appimage ] && BIN=$H/ears.AppImage
+R=$OUT/results.txt; WANT=$(cat "$D/speech.txt"); new_ver=$(printf '%s\n%s\n' 0.7.0 "$to" | sort -V | head -1)
+
+res() { printf '%-5s %-9s %s\n' "$1" "$mode" "$2" | tee -a "$R"; }
+ok() { local n=$1; shift; if "$@"; then res PASS "$n"; else res FAIL "$n"; fi; }
+root() { docker exec -i -e DEBIAN_FRONTEND=noninteractive "$C" "$@"; }
+envs=(-e HOME=$H -e DISPLAY=:99 -e XDG_RUNTIME_DIR=/run/user/$U -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$U/bus -e LANG=C.UTF-8 -e XDG_SESSION_TYPE=x11)
+user() { docker exec -i -u "$U" -w $H "${envs[@]}" "$C" "$@"; }
+shot() { import -window root "$OUT/$mode-$1.png" 2>/dev/null; }
+pid() { docker exec "$C" sh -c 'for p in /proc/[0-9]*; do case "$(readlink $p/exe)" in */ears) echo ${p#/proc/}; exit;; esac; done; exit 1'; }
+start() { docker exec -d -u "$U" -w $H "${envs[@]}" -e EARS_SHOW=1 -e RUST_BACKTRACE=1 "$C" sh -c "exec $BIN >>$H/ears.log 2>&1"; sleep "${1:-7}"; }
+stop() { local p; p=$(pid) && root kill "$p"; sleep 2; }
+count() { root cat $DATA/history.json 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo 0; }
+last() { root cat $DATA/history.json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[0])' 2>/dev/null; }
+clip() { timeout 5 xclip -o -selection clipboard 2>/dev/null; }
+click() { # click WORDS...: found by OCR
+  local f=$OUT/$mode-ui.png xy; import -window root "$f"
+  xy=$(python3 "$here/ui.py" find "$f" "$@") || { echo "  not on screen: $*"; return 1; }
+  xdotool mousemove ${xy} sleep 0.2 click 1; sleep 1.5; }
+seen() { import -window root "$OUT/$mode-ui.png"; python3 "$here/ui.py" find "$OUT/$mode-ui.png" "$@" >/dev/null; }
+
+# dictate NAME [silence|toggle|tray|unplug]: play the clip into the microphone.
+dictate() {
+  local name=$1 how=${2:-toggle} n got score c item before
+  n=$(count); printf stale | xclip -i -selection clipboard; before=$(wc -l < "$D/logs/sni.log")
+  if [ "$how" = tray ]; then
+    item=$(grep tray-item "$D/logs/sni.log" | tail -1 | cut -d' ' -f2)
+    gdbus call --session --dest "$item" --object-path /StatusNotifierItem --method org.kde.StatusNotifierItem.Activate 0 0 >/dev/null
+  else user $BIN toggle; fi
+  sleep 2
+  if [ "$how" = unplug ]; then
+    paplay -d speech "$D/speech.wav" & sleep 4; shot "$name-during"
+    pactl unload-module "$(pactl list short modules | grep source_name=testmic | cut -f1)"; wait $!; sleep 1
+    user $BIN toggle
+  else
+    paplay -d speech "$D/speech.wav" & sleep 3; shot "$name-during"; wait $!; sleep 0.7
+    [ "$how" = silence ] || user $BIN toggle
+  fi
+  for _ in $(seq 60); do [ "$(count)" -gt "$n" ] && break; sleep 1; done
+  sleep 1.5; shot "$name-after"; got=$(last); c=$(clip)
+  [ "$(count)" -gt "$n" ] || got=""
+  score=$(python3 "$here/ui.py" score "$WANT" "$got")
+  echo "  $name: \"$got\" ($score%)"
+  [ "$score" -ge "${MIN:-75}" ] && res PASS "$name: text ($score% of the words)" || res FAIL "$name: text ($score%): \"$got\""
+  [ -n "$got" ] && [ "$c" = "$got" ] && res PASS "$name: clipboard" || res FAIL "$name: clipboard: \"$c\""
+  tail -n +$((before + 1)) "$D/logs/sni.log" | grep '^notify' | sed 's/^/  /'
+}
+
+fetch() { # the published file of version $1
+  local v=$1 f
+  case $kind in deb) f=ears_${v}_amd64.deb ;; rpm) f=ears-$v-1.x86_64.rpm ;; appimage) f=ears_${v}_amd64.AppImage ;; *) return ;; esac
+  [ -s "$D/pkgs/$f" ] || curl -fsSL "https://github.com/dvjn/ears/releases/download/v$v/$f" -o "$D/pkgs/$f"
+  docker cp -q "$D/pkgs/$f" "$C:/$f"; root chmod 755 "/$f"; pkg=/$f; }
+install() {
+  fetch "$1"
+  case $kind in
+    deb) root apt-get install -y --no-install-recommends "$pkg" ;;
+    rpm) root dnf install -y --setopt=install_weak_deps=False "$pkg" ;;
+    appimage) root install -o "$U" -m755 "$pkg" $H/ears.AppImage ;;
+    arch) # The README's commands. An older version is the same repository at that release.
+      if [ "${repo_added:-}" = 1 ]; then
+        root sed -i "s#^Server = https://github.com/dvjn/.*#Server = https://github.com/dvjn/ears/releases/latest/download#" /etc/pacman.conf
+      else
+        root bash -ec 'curl -fsSL https://raw.githubusercontent.com/dvjn/ears/main/packaging/ears.gpg | sudo pacman-key --add -
+          sudo pacman-key --lsign-key 4DDA82BEE1876C012B370C206EE7D0F38E85F53D
+          printf "\n[ears]\nServer = https://github.com/dvjn/ears/releases/latest/download\n" | sudo tee -a /etc/pacman.conf' || return 1
+        [ "$mode" = upgrade ] && root sed -i "s#^Server = https://github.com/dvjn/.*#Server = https://github.com/dvjn/ears/releases/download/v$1#" /etc/pacman.conf
+        repo_added=1
+      fi
+      root bash -c 'yes "" | sudo pacman -Syu ears' ;;
+  esac; }
+version() { case $kind in deb) root dpkg-query -W -f '${Version}' ears ;; rpm) root rpm -q --qf '%{VERSION}' ears ;;
+  arch) root pacman -Q ears | sed 's/ears //;s/-1$//' ;; appimage) root sha256sum $H/ears.AppImage | cut -c1-12 ;; esac; }
+want_version() { [ $kind = appimage ] && { sha256sum "$D/pkgs/ears_$1_amd64.AppImage" | cut -c1-12; return; }; echo "$1"; }
+driver() { case $kind in deb|appimage) root apt-get install -y --no-install-recommends mesa-vulkan-drivers ;;
+  rpm) root dnf install -y --setopt=install_weak_deps=False mesa-vulkan-drivers ;; esac; }
+
+cleanup() { docker logs "$C" >/dev/null 2>&1; docker cp -q "$C:$H/ears.log" "$OUT/$mode-ears.log" 2>/dev/null; docker rm -f "$C" >/dev/null 2>&1
+  pactl list short sources 2>/dev/null | grep -q testmic || pactl load-module module-remap-source master=speech.monitor source_name=testmic source_properties=device.description=Testmic >/dev/null; pactl set-default-source testmic 2>/dev/null; }
+trap cleanup EXIT
+
+echo "== $sys $mode $from $to"
+fuse=(); [ $kind = appimage ] && fuse=(--device /dev/fuse --cap-add SYS_ADMIN)
+docker run -d --init --name "$C" --ipc=host --security-opt apparmor=unconfined "${fuse[@]}" \
+  -v /tmp/.X11-unix:/tmp/.X11-unix -v "$D/run:/run/user/$U" "$img" sleep infinity >/dev/null || exit 1
+root useradd -m -u "$U" tester || exit 1
+case $kind in
+  deb|appimage) root apt-get update -qq ;;
+  arch) # As on an installed Arch: a key of its own, sudo, and a Vulkan driver (the software one).
+    { root pacman-key --init; root pacman-key --populate archlinux; root pacman -Syu --noconfirm sudo vulkan-swrast; } >"$OUT/$mode-prep.log" 2>&1 ;;
+esac
+root sh -c '. /etc/os-release; echo "$PRETTY_NAME"' | tee -a "$R"
+
+install "$from" >"$OUT/$mode-install.log" 2>&1 && [ "$(version)" = "$(want_version "$from")" ] && res PASS "install $from" || { res FAIL "install $from"; tail -20 "$OUT/$mode-install.log"; exit 0; }
+grep -iE 'warn|error|unsigned|not signed' "$OUT/$mode-install.log" | head -5 | sed 's/^/  /'
+
+if [ $kind = appimage ]; then
+  user sh -c "cd $H && ./ears.AppImage --appimage-extract >/dev/null 2>&1"
+  exe=$(root sh -c "find $H/squashfs-root -type f -name ears -path '*bin*' | head -1")
+  root find $H/squashfs-root -name '*.so*' | sed 's/.*root/  bundled/' >"$OUT/$mode-bundled.txt"
+else exe=/usr/bin/ears; fi
+missing=$(root ldd "$exe" | grep 'not found'); [ -z "$missing" ] && res PASS "ldd finds every library" || res FAIL "ldd: $missing"
+
+if [ $mode = clean ]; then
+  if [ $kind = appimage ]; then # a bare image has none of what every desktop has
+    root apt-get install -y --no-install-recommends libasound2t64 libxkbcommon-x11-0 libvulkan1 libwayland-client0 >/dev/null 2>&1 || root apt-get install -y --no-install-recommends libasound2 libxkbcommon-x11-0 libvulkan1 libwayland-client0 >/dev/null 2>&1
+    user $BIN --appimage-version 2>&1 | head -2 | sed 's/^/  /'
+  fi
+  if [ $kind != arch ]; then
+    start 6; if pid >/dev/null; then res INFO "without a Vulkan driver: runs"; else res INFO "without a Vulkan driver: exits; $(root tail -c 400 $H/ears.log | tr '\n' ' ')"; fi; shot no-driver; stop; root rm -rf $H/ears.log $H/.local
+  fi
+  driver >"$OUT/$mode-driver.log" 2>&1
+  root sh -c 'command -v fc-list >/dev/null && fc-list | wc -l || echo "no fontconfig"; find / -xdev \( -name "*.ttf" -o -name "*.otf" -o -name "*.ttc" \) 2>/dev/null | wc -l' | tr '\n' ' ' | sed 's/^/  fonts (fc-list, files): /;s/$/\n/'
+  start; shot start; ok "starts with only its dependencies and lavapipe" pid
+  seen Dictate && res PASS "main window shows its text" || res FAIL "main window shows its text"
+  if ! seen Dictate; then
+    stop; case $kind in deb|appimage) root apt-get install -y --no-install-recommends fonts-dejavu-core ;; rpm) root dnf install -y dejavu-sans-fonts ;; arch) root pacman -S --noconfirm ttf-dejavu ;; esac >/dev/null 2>&1
+    start; shot start-fonts; seen Dictate && res INFO "with DejaVu installed the text shows" || res INFO "no text with DejaVu either"
+  fi
+  root sh -c "cat /proc/$(pid)/maps" | awk '/\.so/{print $6}' | sort -u >"$OUT/$mode-loaded.txt"
+  p1=$(pid); user $BIN toggle; sleep 2.5; shot toggle; [ "$(pid)" = "$p1" ] && grep -q . <<<"$p1" && res PASS "toggle from a second process leaves one instance" || res FAIL "toggle: second instance"
+  user $BIN toggle; sleep 4
+  grep -q tray-item "$D/logs/sni.log" && res PASS "tray item registers" || res FAIL "tray item registers"
+
+  # A server with a key, set in the file.
+  stop; root install -d -o "$U" $DATA; root sh -c "cat >$DATA/settings.json; chown -R $U $H/.local" <"$here/settings.json"
+  start; shot server; dictate server toggle; dictate server-silence silence; dictate server-tray tray
+  pactl set-default-source quietmic; dictate server-chosen-mic toggle; pactl set-default-source testmic
+
+  if [ "$new_ver" = 0.7.0 ]; then
+    click Settings; shot settings
+    click This device && res PASS "This device chosen in Settings" || res FAIL "This device chosen in Settings"
+    sleep 1; shot device-downloading
+    for _ in $(seq 120); do root test -s $DATA/tinyasr-models/en-ru-uk.tzf -a -s $DATA/tinyasr-models/silero_vad.onnx && break; sleep 1; done; sleep 5; shot device-ready
+    root ls -l $DATA/tinyasr-models | sed 's/^/  /'
+    root grep -q '"stt_selected": "device"' $DATA/settings.json && res PASS "the choice is saved" || res FAIL "the choice is saved"
+    click Dictate; dictate device toggle; dictate device-silence silence
+    docker network disconnect bridge "$C"
+    root sh -c 'timeout 5 bash -c "exec 3<>/dev/tcp/1.1.1.1/443"' 2>/dev/null && res FAIL "network is off" || res INFO "network is off"
+    dictate offline toggle
+    stop; start; shot offline-restart; dictate offline-restarted silence
+    docker network connect bridge "$C"
+  fi
+  MIN=15 dictate unplug unplug; ok "still running after the microphone was unplugged" pid
+  root grep -iE 'panic|error|fail' $H/ears.log | sort | uniq -c | head -10 | sed 's/^/  log: /'
+
+  if [ $kind != appimage ]; then
+    case $kind in deb) root apt-get install -y --no-install-recommends systemd ;; rpm) root dnf install -y systemd ;; esac >/dev/null 2>&1
+    v=$(root systemd-analyze --user verify /usr/lib/systemd/user/ears.service 2>&1); [ $? = 0 ] && ! grep -q ears <<<"$v" && res PASS "systemd unit is valid" || res FAIL "systemd unit: $v"
+    ok "unit can be enabled" root systemctl --global enable ears
+    root systemctl --global disable ears 2>/dev/null
+    stop
+    case $kind in deb) root apt-get purge -y ears ;; rpm) root dnf remove -y ears ;; arch) root pacman -Rns --noconfirm ears ;; esac >"$OUT/$mode-remove.log" 2>&1 && res PASS "uninstall" || res FAIL "uninstall"
+    left=$(root find / -xdev \( -path /proc -o -path /sys -o -path /home -o -path "/ears*" -o -path /var/cache -o -path /var/lib/pacman/sync -o -path /var/log \) -prune -o \( -name 'ears' -o -name 'ears.*' -o -name 'ears-*' -o -name 'ears_*' \) -print)
+    [ -z "$left" ] && res PASS "uninstall leaves nothing outside the user's data" || res FAIL "left behind: $left"
+    ok "user data stays" root test -s $DATA/settings.json
+  else stop; fi
+else
+  driver >/dev/null 2>&1
+  [ $kind = appimage ] && { root apt-get install -y --no-install-recommends libasound2t64 libxkbcommon-x11-0 libvulkan1 libwayland-client0 || root apt-get install -y --no-install-recommends libasound2 libxkbcommon-x11-0 libvulkan1 libwayland-client0; } >/dev/null 2>&1
+  root install -d -o "$U" $DATA; root sh -c "cat >$DATA/settings.json; echo '[\"second note\",\"first note\"]' >$DATA/history.json; chown -R $U $H/.local" <"$here/settings.json"
+  start; shot before; dictate "before ($from)"
+  root cat $DATA/settings.json >"$OUT/$mode-settings-before.json"; root cat $DATA/history.json >"$OUT/$mode-history-before.json"
+  p1=$(pid)
+  install "$to" >"$OUT/$mode-install2.log" 2>&1 && [ "$(version)" = "$(want_version "$to")" ] && res PASS "upgrade to $to" || { res FAIL "upgrade to $to: $(version)"; tail -20 "$OUT/$mode-install2.log"; }
+  [ "$(pid)" = "$p1" ] && res INFO "the running instance survives the upgrade, still the old version" || res INFO "the running instance is gone after the upgrade"
+  stop; start; shot after; ok "starts after the upgrade" pid
+  root cat $DATA/settings.json >"$OUT/$mode-settings-after.json"; root cat $DATA/history.json >"$OUT/$mode-history-after.json"
+  ok "settings kept (server, key, prompt, everything)" python3 -c 'import json,sys; a,b=(json.load(open(f))["settings"] for f in sys.argv[1:]); d=[k for k in a if a[k]!=b.get(k)]; print("  changed:",d) if d else None; sys.exit(bool(d))' "$OUT/$mode-settings-before.json" "$OUT/$mode-settings-after.json"
+  ok "history kept" cmp "$OUT/$mode-history-before.json" "$OUT/$mode-history-after.json"
+  dictate "after ($to) with the kept server and key"
+  click History; shot history
+fi
