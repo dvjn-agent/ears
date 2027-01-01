@@ -131,7 +131,7 @@ if [ $kind = appimage ]; then
   exe=$(root sh -c "find $H/squashfs-root -type f -name ears -path '*bin*' | head -1")
   root find $H/squashfs-root -name '*.so*' | sed 's/.*root/  bundled/' >"$OUT/$mode-bundled.txt"
 else exe=/usr/bin/ears; fi
-libs() { missing=$(root ldd "$exe" | grep 'not found' | awk '{print $1}' | sort -u | tr '\n' ' '); [ -z "$missing" ] && res PASS "ldd finds every library$1" || res ${2:-FAIL} "ldd misses on a bare image: $missing"; }
+libs() { missing=$(root ldd "$exe" | grep 'not found' | awk '{print $1}' | sort -u | tr '\n' ' '); [ -z "$missing" ] && res PASS "ldd finds every library${1:-}" || res "${2:-FAIL}" "ldd misses on a bare image: $missing"; }
 if [ $kind = appimage ]; then libs "" INFO; else libs; fi
 
 if [ $mode = clean ]; then

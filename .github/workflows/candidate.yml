@@ -1,0 +1,25 @@
+name: candidate
+# The deb and rpm from a release tag that isn't published yet, built as
+# release.yml builds them.
+on:
+  push:
+    branches: [linux-candidate]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: dvjn/ears, ref: v0.7.0, lfs: true }
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig-dev libfreetype-dev \
+            libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libfuse2
+      - uses: jdx/mise-action@v3
+      - run: mise run build
+      - run: FORMATS=deb mise run package
+      - run: mise run package-rpm
+      - run: mkdir pkgs && cp target/packager/*.deb target/generate-rpm/*.rpm pkgs/ && ls -l pkgs
+      - uses: actions/upload-artifact@v4
+        with: { name: pkgs, path: pkgs }
