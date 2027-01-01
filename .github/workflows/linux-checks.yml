@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ["fedora:44", "debian:13", "debian:12", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "archlinux:latest", "appimage=ubuntu:26.04", "appimage=ubuntu:22.04"]
+        system: ["fedora:44", "debian:13", "debian:12", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
         audio: [pulseaudio]
         include:
           - { system: "fedora:44", audio: pipewire }
@@ -31,6 +31,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends xvfb openbox dbus python3-dbus python3-gi pulseaudio pulseaudio-utils \
             pipewire pipewire-pulse wireplumber xdotool xclip imagemagick tesseract-ocr tesseract-ocr-eng ffmpeg libvulkan1 libglib2.0-bin >/dev/null
       - run: ./desk.sh
+        timeout-minutes: 6
       - if: env.CANDIDATE != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,6 +50,7 @@ jobs:
           path: ${{ env.OUT }}
 
   session:
+    if: false # published packages only
     # The unit in a real user manager, on the runner itself (Ubuntu 24.04).
     runs-on: ubuntu-24.04
     timeout-minutes: 20

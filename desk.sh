@@ -31,19 +31,20 @@ ffmpeg -loglevel error -y -f lavfi -i anoisesrc=r=16000:a=0.0008:d=2400 -ac 1 "$
 bg noise paplay -d speech "$D/noise.wav"; bg noise2 paplay -d quiet "$D/noise.wav"
 
 # A LibriSpeech clip and its transcript.
-curl -fsSL --retry 5 --retry-all-errors "https://datasets-server.huggingface.co/rows?dataset=hf-internal-testing%2Flibrispeech_asr_dummy&config=clean&split=validation&offset=0&length=1" -o "$D/rows.json"
+curl -fsSL --max-time 30 --retry 8 --retry-all-errors "https://datasets-server.huggingface.co/rows?dataset=hf-internal-testing%2Flibrispeech_asr_dummy&config=clean&split=validation&offset=0&length=1" -o "$D/rows.json"
 python3 -I - "$D" <<'PY'
-import json,sys,urllib.request
+import json,sys
 d=sys.argv[1]; r=json.load(open(d+"/rows.json"))["rows"][0]["row"]
 open(d+"/speech.txt","w").write(r["text"])
-urllib.request.urlretrieve(r["audio"][0]["src"], d+"/speech.in")
+open(d+"/speech.url","w").write(r["audio"][0]["src"])
 PY
+curl -fsSL --max-time 30 --retry 8 --retry-all-errors "$(cat "$D/speech.url")" -o "$D/speech.in"
 ffmpeg -loglevel error -y -i "$D/speech.in" -ar 16000 -ac 1 "$D/speech.wav"
 cat "$D/speech.txt"; ffprobe -v error -show_entries format=duration "$D/speech.wav"
 
 # The custom server, with a key, reachable from containers.
-curl -fsSL "https://github.com/dvjn/ears/releases/download/v$STT_VERSION/ears-stt-$STT_VERSION-x86_64.tar.gz" | tar xz -C "$D/stt" --strip-components=1
+curl -fsSL --max-time 120 --retry 5 --retry-all-errors "https://github.com/dvjn/ears/releases/download/v$STT_VERSION/ears-stt-$STT_VERSION-x86_64.tar.gz" | tar xz -C "$D/stt" --strip-components=1
 EARS_STT_HOST=0.0.0.0 EARS_STT_API_KEY=test-key-123 EARS_STT_MODEL=whisper-base.en XDG_DATA_HOME=$D/stt-data \
   bg stt "$D/stt/ears-stt"
-for _ in $(seq 90); do curl -fsS localhost:13278/health 2>/dev/null && break; sleep 1; done; echo
-curl -fsS -H "Authorization: Bearer test-key-123" -F file=@"$D/speech.wav" -F model=whisper-base.en localhost:13278/v1/audio/transcriptions; echo
+for _ in $(seq 90); do curl -fsS --max-time 5 localhost:13278/health 2>/dev/null && break; sleep 1; done; echo
+curl -fsS --max-time 60 -H "Authorization: Bearer test-key-123" -F file=@"$D/speech.wav" -F model=whisper-base.en localhost:13278/v1/audio/transcriptions; echo
