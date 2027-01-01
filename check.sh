@@ -119,6 +119,10 @@ case $kind in
 esac
 root sh -c '. /etc/os-release; echo "$PRETTY_NAME"' | tee -a "$R"
 
+if [ $mode = clean ] && { [ $kind = deb ] || [ $kind = rpm ]; }; then # weak dependencies too, as users install it
+  fetch "$from"; case $kind in deb) root apt-get install -s "$pkg" ;; rpm) root dnf install --assumeno "$pkg" ;; esac >"$OUT/$mode-default-install.txt" 2>/dev/null
+  grep -qE '^(Inst| *)mesa-vulkan-drivers|^Inst mesa-vulkan-drivers' "$OUT/$mode-default-install.txt" && res INFO "a default install brings mesa-vulkan-drivers" || res INFO "a default install brings no Vulkan driver"
+fi
 install "$from" >"$OUT/$mode-install.log" 2>&1 && [ "$(version)" = "$(want_version "$from")" ] && res PASS "install $from" || { res FAIL "install $from"; tail -20 "$OUT/$mode-install.log"; exit 0; }
 grep -iE 'warn|error|unsigned|not signed' "$OUT/$mode-install.log" | head -5 | sed 's/^/  /'
 
@@ -127,12 +131,8 @@ if [ $kind = appimage ]; then
   exe=$(root sh -c "find $H/squashfs-root -type f -name ears -path '*bin*' | head -1")
   root find $H/squashfs-root -name '*.so*' | sed 's/.*root/  bundled/' >"$OUT/$mode-bundled.txt"
 else exe=/usr/bin/ears; fi
-if [ $mode = clean ]; then case $kind in # what the distribution's default (weak dependencies too) adds
-  deb) root sh -c "apt-get purge -y -qq ears >/dev/null 2>&1; apt-get install -s $pkg 2>/dev/null | grep ^Inst | cut -d' ' -f2 | tr '\n' ' '; apt-get install -y -qq --no-install-recommends $pkg >/dev/null 2>&1" ;;
-  rpm) root sh -c "dnf remove -y -q ears >/dev/null 2>&1; dnf install --assumeno $pkg 2>/dev/null | grep -iE 'mesa|vulkan|font' ; dnf install -y -q --setopt=install_weak_deps=False $pkg >/dev/null 2>&1" ;; esac >"$OUT/$mode-default-install.txt"
-  [ $kind = deb ] || [ $kind = rpm ] && { grep -q mesa-vulkan-drivers "$OUT/$mode-default-install.txt" && res INFO "a default install brings mesa-vulkan-drivers" || res INFO "a default install brings no Vulkan driver"; }
-fi
-missing=$(root ldd "$exe" | grep 'not found'); [ -z "$missing" ] && res PASS "ldd finds every library" || res FAIL "ldd: $missing"
+libs() { missing=$(root ldd "$exe" | grep 'not found' | awk '{print $1}' | sort -u | tr '\n' ' '); [ -z "$missing" ] && res PASS "ldd finds every library$1" || res ${2:-FAIL} "ldd misses on a bare image: $missing"; }
+if [ $kind = appimage ]; then libs "" INFO; else libs; fi
 
 if [ $mode = clean ]; then
   if [ $kind != arch ]; then
@@ -144,8 +144,12 @@ if [ $mode = clean ]; then
   if [ $kind = arch ]; then
     root pacman -S --noconfirm --needed ttf-roboto >/dev/null 2>&1; start 6; res INFO "start with Roboto as the only font: $(state | tr '\n' ';')"; fresh
   fi
-  baseline >"$OUT/$mode-baseline.log" 2>&1
-  root mv /usr/share/vulkan/icd.d /usr/share/vulkan/icd.off; start 6; res INFO "on a desktop without a Vulkan driver: $(state | tr '\n' ';')"; shot no-driver; fresh; root mv /usr/share/vulkan/icd.off /usr/share/vulkan/icd.d
+  baseline >"$OUT/$mode-baseline.log" 2>&1; [ $kind = appimage ] && libs " on a desktop"
+  root mv /usr/share/vulkan/icd.d /usr/share/vulkan/icd.off
+  start 6; res INFO "a desktop without a Vulkan driver or OpenGL: $(state | tr '\n' ';')"; fresh
+  case $kind in deb|appimage) root apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri libgles2 libgbm1 ;; rpm) root dnf install -y --setopt=install_weak_deps=False mesa-libEGL mesa-dri-drivers mesa-libgbm ;; arch) root pacman -S --noconfirm --needed mesa libglvnd ;; esac >"$OUT/$mode-gl.log" 2>&1
+  start 6; shot opengl; seen Dictate && d="window drawn" || d="window not drawn"; res INFO "a desktop with OpenGL but no Vulkan driver: $d; $(state | tr '\n' ';')"; fresh
+  root mv /usr/share/vulkan/icd.off /usr/share/vulkan/icd.d
   if [ "$img" = ubuntu:22.04 ]; then # is a black window ears or the driver?
     root apt-get install -y --no-install-recommends vulkan-tools >/dev/null 2>&1
     docker exec -d -u "$U" "${envs[@]}" "$C" timeout 8 vkcube; sleep 5; shot vkcube; sleep 4; user vulkaninfo --summary >"$OUT/$mode-vulkaninfo.txt" 2>&1
@@ -179,10 +183,6 @@ if [ $mode = clean ]; then
   MIN=15 dictate unplug unplug; ok "still running after the microphone was unplugged" pid
   root grep -iE 'panic|error|fail' $H/ears.log | sort | uniq -c | head -10 | sed 's/^/  log: /'
 
-  if [ "$img" = ubuntu:22.04 ]; then # the same app with a current Mesa
-    stop; root sh -c 'apt-get install -y software-properties-common && add-apt-repository -y ppa:kisak/kisak-mesa && apt-get update && apt-get install -y mesa-vulkan-drivers' >"$OUT/$mode-newmesa.log" 2>&1
-    start; shot newmesa; v=$(root dpkg-query -W -f '${Version}' mesa-vulkan-drivers); seen Dictate && res INFO "with Mesa $v the window is drawn" || res INFO "with Mesa $v the window is still not drawn"
-  fi
   if [ $kind != appimage ]; then
     case $kind in deb) root apt-get install -y --no-install-recommends systemd ;; rpm) root dnf install -y systemd ;; esac >/dev/null 2>&1
     v=$(user systemd-analyze --user verify /usr/lib/systemd/user/ears.service 2>&1); [ $? = 0 ] && ! grep -q ears <<<"$v" && res PASS "systemd unit is valid" || res FAIL "systemd unit: $v"
