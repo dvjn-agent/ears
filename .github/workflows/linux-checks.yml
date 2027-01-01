@@ -38,3 +38,24 @@ jobs:
         with:
           name: ${{ env.NAME }}
           path: ${{ env.OUT }}
+
+  session:
+    # The unit in a real user manager, on the runner itself (Ubuntu 24.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          . ./versions
+          export DESK=$RUNNER_TEMP/desk OUT=$RUNNER_TEMP/out STT_VERSION TO
+          mkdir -p "$OUT"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb openbox dbus python3-dbus python3-gi pulseaudio pulseaudio-utils \
+            xdotool xclip imagemagick tesseract-ocr tesseract-ocr-eng ffmpeg libvulkan1 libglib2.0-bin mesa-vulkan-drivers fonts-dejavu-core >/dev/null
+          ./desk.sh
+          ./session.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: session
+          path: ${{ runner.temp }}/out

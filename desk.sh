@@ -14,6 +14,7 @@ bg dbus dbus-daemon --session --nofork --nopidfile --address="$DBUS_SESSION_BUS_
 sleep 2
 bg openbox openbox
 bg sni python3 -u "$here/sni.py"
+head -c 256 /dev/urandom >"$D/cookie"; install -Dm600 "$D/cookie" ~/.config/pulse/cookie
 bg pulse pulseaudio --daemonize=no --exit-idle-time=-1 -n \
   -L "module-native-protocol-unix auth-anonymous=1" \
   -L "module-null-sink sink_name=speech" \

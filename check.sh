@@ -18,7 +18,7 @@ root() { docker exec -i -e DEBIAN_FRONTEND=noninteractive "$C" "$@"; }
 envs=(-e HOME=$H -e DISPLAY=:99 -e XDG_RUNTIME_DIR=/run/user/$U -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$U/bus -e LANG=C.UTF-8 -e XDG_SESSION_TYPE=x11)
 user() { docker exec -i -u "$U" -w $H "${envs[@]}" "$C" "$@"; }
 shot() { import -window root "$OUT/$mode-$1.png" 2>/dev/null; }
-pid() { docker exec "$C" sh -c 'for p in /proc/[0-9]*; do case "$(readlink $p/exe)" in */ears) echo ${p#/proc/}; exit;; esac; done; exit 1'; }
+pid() { docker exec -u "$U" "$C" sh -c 'for p in /proc/[0-9]*; do case "$(readlink $p/exe 2>/dev/null)" in */ears) echo ${p#/proc/}; exit;; esac; done; exit 1'; }
 start() { docker exec -d -u "$U" -w $H "${envs[@]}" -e EARS_SHOW=1 -e RUST_BACKTRACE=1 "$C" sh -c "exec $BIN >>$H/ears.log 2>&1"; sleep "${1:-7}"; }
 stop() { local p; p=$(pid) && root kill "$p"; sleep 2; }
 count() { root cat $DATA/history.json 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo 0; }
@@ -86,6 +86,21 @@ want_version() { [ $kind = appimage ] && { sha256sum "$D/pkgs/ears_$1_amd64.AppI
 driver() { case $kind in deb|appimage) root apt-get install -y --no-install-recommends mesa-vulkan-drivers ;;
   rpm) root dnf install -y --setopt=install_weak_deps=False mesa-vulkan-drivers ;; esac; }
 
+# What every desktop has and the package doesn't name; added once the strict
+# start has been recorded.
+baseline() {
+  case $kind in
+    deb|appimage) root apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core
+      root sh -c "apt-cache show libasound2t64 >/dev/null 2>&1" && root apt-get install -y --no-install-recommends libasound2t64
+      [ $kind = deb ] || { root apt-get install -y --no-install-recommends fuse3 libxcb1 libvulkan1 libwayland-client0; root apt-get install -y --no-install-recommends libasound2t64 || root apt-get install -y --no-install-recommends libasound2; } ;;
+    rpm) root dnf install -y --setopt=install_weak_deps=False ca-certificates dejavu-sans-fonts ;;
+    arch) root pacman -S --noconfirm --needed ca-certificates ttf-dejavu ;;
+  esac; }
+state() { # how a start went
+  if pid >/dev/null; then echo "runs"; else echo "exits"; fi
+  root cat $H/ears.log | grep -E -A1 'panicked|symbol|main window|rror while loading|FUSE|usermount' | grep -v '^--' | sort -u | cut -c1-260; }
+fresh() { stop; root rm -rf $H/ears.log $H/.local; }
+
 cleanup() { docker logs "$C" >/dev/null 2>&1; docker cp -q "$C:$H/ears.log" "$OUT/$mode-ears.log" 2>/dev/null; docker rm -f "$C" >/dev/null 2>&1
   pactl list short sources 2>/dev/null | grep -q testmic || pactl load-module module-remap-source master=speech.monitor source_name=testmic source_properties=device.description=Testmic >/dev/null; pactl set-default-source testmic 2>/dev/null; }
 trap cleanup EXIT
@@ -95,6 +110,8 @@ fuse=(); [ $kind = appimage ] && fuse=(--device /dev/fuse --cap-add SYS_ADMIN)
 docker run -d --init --name "$C" --ipc=host --security-opt apparmor=unconfined "${fuse[@]}" \
   -v /tmp/.X11-unix:/tmp/.X11-unix -v "$D/run:/run/user/$U" "$img" sleep infinity >/dev/null || exit 1
 root useradd -m -u "$U" tester || exit 1
+# PulseAudio clients send the cookie the server wrote for this user.
+root install -d -o "$U" $H/.config $H/.config/pulse; docker cp -q "$D/cookie" "$C:$H/.config/pulse/cookie"; root chown "$U" $H/.config/pulse/cookie
 case $kind in
   deb|appimage) root apt-get update -qq ;;
   arch) # As on an installed Arch: a key of its own, sudo, and a Vulkan driver (the software one).
@@ -113,21 +130,23 @@ else exe=/usr/bin/ears; fi
 missing=$(root ldd "$exe" | grep 'not found'); [ -z "$missing" ] && res PASS "ldd finds every library" || res FAIL "ldd: $missing"
 
 if [ $mode = clean ]; then
-  if [ $kind = appimage ]; then # a bare image has none of what every desktop has
-    root apt-get install -y --no-install-recommends libasound2t64 libxkbcommon-x11-0 libvulkan1 libwayland-client0 >/dev/null 2>&1 || root apt-get install -y --no-install-recommends libasound2 libxkbcommon-x11-0 libvulkan1 libwayland-client0 >/dev/null 2>&1
-    user $BIN --appimage-version 2>&1 | head -2 | sed 's/^/  /'
-  fi
   if [ $kind != arch ]; then
-    start 6; if pid >/dev/null; then res INFO "without a Vulkan driver: runs"; else res INFO "without a Vulkan driver: exits; $(root tail -c 400 $H/ears.log | tr '\n' ' ')"; fi; shot no-driver; stop; root rm -rf $H/ears.log $H/.local
+    start 6; res INFO "start, no Vulkan driver, nothing but dependencies: $(state | tr '\n' ';')"; shot strict-no-driver; fresh
+    driver >"$OUT/$mode-driver.log" 2>&1
   fi
-  driver >"$OUT/$mode-driver.log" 2>&1
-  root sh -c 'command -v fc-list >/dev/null && fc-list | wc -l || echo "no fontconfig"; find / -xdev \( -name "*.ttf" -o -name "*.otf" -o -name "*.ttc" \) 2>/dev/null | wc -l' | tr '\n' ' ' | sed 's/^/  fonts (fc-list, files): /;s/$/\n/'
-  start; shot start; ok "starts with only its dependencies and lavapipe" pid
-  seen Dictate && res PASS "main window shows its text" || res FAIL "main window shows its text"
-  if ! seen Dictate; then
-    stop; case $kind in deb|appimage) root apt-get install -y --no-install-recommends fonts-dejavu-core ;; rpm) root dnf install -y dejavu-sans-fonts ;; arch) root pacman -S --noconfirm ttf-dejavu ;; esac >/dev/null 2>&1
-    start; shot start-fonts; seen Dictate && res INFO "with DejaVu installed the text shows" || res INFO "no text with DejaVu either"
+  start 6; res INFO "start, lavapipe, nothing but dependencies: $(state | tr '\n' ';')"; shot strict
+  pid >/dev/null && seen Dictate && res PASS "its dependencies are enough to start" || res FAIL "its dependencies are enough to start"; fresh
+  if [ $kind = arch ]; then
+    root pacman -S --noconfirm --needed ttf-roboto >/dev/null 2>&1; start 6; res INFO "start with Roboto as the only font: $(state | tr '\n' ';')"; fresh
   fi
+  baseline >"$OUT/$mode-baseline.log" 2>&1
+  root mv /usr/share/vulkan/icd.d /usr/share/vulkan/icd.off; start 6; res INFO "on a desktop without a Vulkan driver: $(state | tr '\n' ';')"; shot no-driver; fresh; root mv /usr/share/vulkan/icd.off /usr/share/vulkan/icd.d
+  if [ "$img" = ubuntu:22.04 ]; then # is a black window ears or the driver?
+    root apt-get install -y --no-install-recommends vulkan-tools >/dev/null 2>&1
+    docker exec -d -u "$U" "${envs[@]}" "$C" timeout 8 vkcube; sleep 5; shot vkcube; sleep 4; user vulkaninfo --summary >"$OUT/$mode-vulkaninfo.txt" 2>&1
+  fi
+  start; shot start; ok "starts on a desktop" pid
+  seen Dictate && res PASS "main window is drawn" || res FAIL "main window is drawn"
   root sh -c "cat /proc/$(pid)/maps" | awk '/\.so/{print $6}' | sort -u >"$OUT/$mode-loaded.txt"
   p1=$(pid); user $BIN toggle; sleep 2.5; shot toggle; [ "$(pid)" = "$p1" ] && grep -q . <<<"$p1" && res PASS "toggle from a second process leaves one instance" || res FAIL "toggle: second instance"
   user $BIN toggle; sleep 4
@@ -157,7 +176,7 @@ if [ $mode = clean ]; then
 
   if [ $kind != appimage ]; then
     case $kind in deb) root apt-get install -y --no-install-recommends systemd ;; rpm) root dnf install -y systemd ;; esac >/dev/null 2>&1
-    v=$(root systemd-analyze --user verify /usr/lib/systemd/user/ears.service 2>&1); [ $? = 0 ] && ! grep -q ears <<<"$v" && res PASS "systemd unit is valid" || res FAIL "systemd unit: $v"
+    v=$(user systemd-analyze --user verify /usr/lib/systemd/user/ears.service 2>&1); [ $? = 0 ] && ! grep -q ears <<<"$v" && res PASS "systemd unit is valid" || res FAIL "systemd unit: $v"
     ok "unit can be enabled" root systemctl --global enable ears
     root systemctl --global disable ears 2>/dev/null
     stop
@@ -167,8 +186,7 @@ if [ $mode = clean ]; then
     ok "user data stays" root test -s $DATA/settings.json
   else stop; fi
 else
-  driver >/dev/null 2>&1
-  [ $kind = appimage ] && { root apt-get install -y --no-install-recommends libasound2t64 libxkbcommon-x11-0 libvulkan1 libwayland-client0 || root apt-get install -y --no-install-recommends libasound2 libxkbcommon-x11-0 libvulkan1 libwayland-client0; } >/dev/null 2>&1
+  driver >/dev/null 2>&1; baseline >/dev/null 2>&1
   root install -d -o "$U" $DATA; root sh -c "cat >$DATA/settings.json; echo '[\"second note\",\"first note\"]' >$DATA/history.json; chown -R $U $H/.local" <"$here/settings.json"
   start; shot before; dictate "before ($from)"
   root cat $DATA/settings.json >"$OUT/$mode-settings-before.json"; root cat $DATA/history.json >"$OUT/$mode-history-before.json"
