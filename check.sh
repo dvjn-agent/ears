@@ -18,9 +18,9 @@ root() { docker exec -i -e DEBIAN_FRONTEND=noninteractive "$C" "$@"; }
 envs=(-e HOME=$H -e DISPLAY=:99 -e XDG_RUNTIME_DIR=/run/user/$U -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$U/bus -e LANG=C.UTF-8 -e XDG_SESSION_TYPE=x11)
 user() { docker exec -i -u "$U" -w $H "${envs[@]}" "$C" "$@"; }
 shot() { import -window root "$OUT/$mode-$1.png" 2>/dev/null; }
-pid() { docker exec -u "$U" "$C" sh -c 'for p in /proc/[0-9]*; do case "$(readlink $p/exe 2>/dev/null)" in */ears) echo ${p#/proc/}; exit;; esac; done; exit 1'; }
+pid() { docker exec -u "$U" "$C" sh -c 'for p in /proc/[0-9]*; do case "$(readlink $p/exe 2>/dev/null)" in */ears|*/ears\ *) echo ${p#/proc/}; exit;; esac; done; exit 1'; }
 start() { docker exec -d -u "$U" -w $H "${envs[@]}" -e EARS_SHOW=1 -e RUST_BACKTRACE=1 "$C" sh -c "exec $BIN >>$H/ears.log 2>&1"; sleep "${1:-7}"; }
-stop() { local p; p=$(pid) && root kill "$p"; sleep 2; }
+stop() { local p; p=$(pid) && root sh -c "kill $p"; sleep 2; }
 count() { root cat $DATA/history.json 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo 0; }
 last() { root cat $DATA/history.json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[0])' 2>/dev/null; }
 clip() { timeout 5 xclip -o -selection clipboard 2>/dev/null; }
@@ -127,6 +127,11 @@ if [ $kind = appimage ]; then
   exe=$(root sh -c "find $H/squashfs-root -type f -name ears -path '*bin*' | head -1")
   root find $H/squashfs-root -name '*.so*' | sed 's/.*root/  bundled/' >"$OUT/$mode-bundled.txt"
 else exe=/usr/bin/ears; fi
+if [ $mode = clean ]; then case $kind in # what the distribution's default (weak dependencies too) adds
+  deb) root sh -c "apt-get purge -y -qq ears >/dev/null 2>&1; apt-get install -s $pkg 2>/dev/null | grep ^Inst | cut -d' ' -f2 | tr '\n' ' '; apt-get install -y -qq --no-install-recommends $pkg >/dev/null 2>&1" ;;
+  rpm) root sh -c "dnf remove -y -q ears >/dev/null 2>&1; dnf install --assumeno $pkg 2>/dev/null | grep -iE 'mesa|vulkan|font' ; dnf install -y -q --setopt=install_weak_deps=False $pkg >/dev/null 2>&1" ;; esac >"$OUT/$mode-default-install.txt"
+  [ $kind = deb ] || [ $kind = rpm ] && { grep -q mesa-vulkan-drivers "$OUT/$mode-default-install.txt" && res INFO "a default install brings mesa-vulkan-drivers" || res INFO "a default install brings no Vulkan driver"; }
+fi
 missing=$(root ldd "$exe" | grep 'not found'); [ -z "$missing" ] && res PASS "ldd finds every library" || res FAIL "ldd: $missing"
 
 if [ $mode = clean ]; then
@@ -174,6 +179,10 @@ if [ $mode = clean ]; then
   MIN=15 dictate unplug unplug; ok "still running after the microphone was unplugged" pid
   root grep -iE 'panic|error|fail' $H/ears.log | sort | uniq -c | head -10 | sed 's/^/  log: /'
 
+  if [ "$img" = ubuntu:22.04 ]; then # the same app with a current Mesa
+    stop; root sh -c 'apt-get install -y software-properties-common && add-apt-repository -y ppa:kisak/kisak-mesa && apt-get update && apt-get install -y mesa-vulkan-drivers' >"$OUT/$mode-newmesa.log" 2>&1
+    start; shot newmesa; v=$(root dpkg-query -W -f '${Version}' mesa-vulkan-drivers); seen Dictate && res INFO "with Mesa $v the window is drawn" || res INFO "with Mesa $v the window is still not drawn"
+  fi
   if [ $kind != appimage ]; then
     case $kind in deb) root apt-get install -y --no-install-recommends systemd ;; rpm) root dnf install -y systemd ;; esac >/dev/null 2>&1
     v=$(user systemd-analyze --user verify /usr/lib/systemd/user/ears.service 2>&1); [ $? = 0 ] && ! grep -q ears <<<"$v" && res PASS "systemd unit is valid" || res FAIL "systemd unit: $v"

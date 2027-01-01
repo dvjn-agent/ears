@@ -15,15 +15,20 @@ sleep 2
 bg openbox openbox
 bg sni python3 -u "$here/sni.py"
 head -c 256 /dev/urandom >"$D/cookie"; install -Dm600 "$D/cookie" ~/.config/pulse/cookie
-bg pulse pulseaudio --daemonize=no --exit-idle-time=-1 -n \
-  -L "module-native-protocol-unix auth-anonymous=1" \
-  -L "module-null-sink sink_name=speech" \
-  -L "module-remap-source master=speech.monitor source_name=testmic source_properties=device.description=Testmic" \
-  -L "module-null-sink sink_name=quiet" \
-  -L "module-remap-source master=quiet.monitor source_name=quietmic source_properties=device.description=Quietmic"
+if [ "${AUDIO:-pulseaudio}" = pipewire ]; then # what current desktops run
+  bg pipewire pipewire; sleep 1; bg wireplumber wireplumber; bg pulse pipewire-pulse
+else bg pulse pulseaudio --daemonize=no --exit-idle-time=-1 -n -L "module-native-protocol-unix auth-anonymous=1"; fi
+sleep 4; pactl info | grep 'Server Name'
+for name in speech quiet; do pactl load-module module-null-sink sink_name=$name; done; sleep 1
+pactl load-module module-remap-source master=speech.monitor source_name=testmic source_properties=device.description=Testmic
+pactl load-module module-remap-source master=quiet.monitor source_name=quietmic source_properties=device.description=Quietmic
 sleep 2
 pactl set-default-source testmic; pactl set-default-sink speech
 pactl list short sources
+
+# A real microphone is never digital silence, which ears takes for a dead one.
+ffmpeg -loglevel error -y -f lavfi -i anoisesrc=r=16000:a=0.0008:d=2400 -ac 1 "$D/noise.wav"
+bg noise paplay -d speech "$D/noise.wav"; bg noise2 paplay -d quiet "$D/noise.wav"
 
 # A LibriSpeech clip and its transcript.
 curl -fsSL --retry 5 --retry-all-errors "https://datasets-server.huggingface.co/rows?dataset=hf-internal-testing%2Flibrispeech_asr_dummy&config=clean&split=validation&offset=0&length=1" -o "$D/rows.json"

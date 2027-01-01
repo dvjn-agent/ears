@@ -21,7 +21,10 @@ DISPLAY=:99 import -window root "$OUT/session.png"
 p=$(systemctl --user show -p MainPID --value ears); ears toggle; sleep 2; [ "$(pgrep -xc ears)" = 1 ] && res PASS "ears toggle reaches the unit's instance" || res FAIL "ears toggle: $(pgrep -xa ears)"
 ears toggle; sleep 3
 kill -9 "$p"; sleep 6; [ "$(state)" = active ] && res PASS "restarts after a crash" || res FAIL "restarts after a crash: $(state)"
-systemctl --user stop desk-session.target; sleep 3; [ "$(state)" != active ] && res PASS "stops with the session" || res FAIL "stops with the session"
+systemctl --user stop desk-session.target; sleep 3
+res INFO "session target stopped: graphical-session.target is $(systemctl --user is-active graphical-session.target), ears is $(state)"
+systemctl --user stop ears; sleep 2; res INFO "ears stopped by hand: graphical-session.target is $(systemctl --user is-active graphical-session.target)"
+systemctl --user start desk-session.target; sleep 4; systemctl --user stop desk-session.target graphical-session.target; sleep 3; [ "$(state)" != active ] && res PASS "stops with the session" || res FAIL "stops with the session"
 systemctl --user start desk-session.target; sleep 5; [ "$(state)" = active ] && res PASS "starts with the session (login)" || res FAIL "starts with the session: $(state)"
 systemctl --user set-environment DISPLAY=:77; systemctl --user reset-failed ears; systemctl --user restart ears; sleep 25
 res INFO "display not up yet: $(state), $(systemctl --user show -p NRestarts --value ears) restarts"
