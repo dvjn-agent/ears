@@ -142,7 +142,11 @@ if [ $mode = clean ]; then
     start 6; res INFO "start, no Vulkan driver, nothing but dependencies: $(state | tr '\n' ';')"; shot strict-no-driver; fresh
     driver >"$OUT/$mode-driver.log" 2>&1
   fi
-  start 6; res INFO "start, lavapipe, nothing but dependencies: $(state | tr '\n' ';')"; shot strict
+  via=lavapipe
+  case "$img" in debian:12|ubuntu:22.04) # their lavapipe draws black, whatever ears does
+    via=OpenGL; root apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri libgles2 libgbm1 >>"$OUT/$mode-driver.log" 2>&1
+    root mv /usr/share/vulkan/icd.d /usr/share/vulkan/icd.off ;; esac
+  start 6; res INFO "start, $via, nothing but dependencies: $(state | tr '\n' ';')"; shot strict
   pid >/dev/null && seen Dictate && res PASS "its dependencies are enough to start" || res FAIL "its dependencies are enough to start"; fresh
   # Fonts: only Roboto, which GPUI doesn't look for, and none at all.
   root sh -c 'mv /usr/share/fonts /usr/share/fonts.off 2>/dev/null; mkdir -p /usr/share/fonts'
@@ -151,6 +155,7 @@ if [ $mode = clean ]; then
   start 6; shot roboto; pid >/dev/null && seen Dictate && res PASS "only Roboto installed: starts and draws" || res FAIL "only Roboto installed: $(state | tr '\n' ';')"
   user $BIN toggle; sleep 2.5; shot roboto-overlay; user $BIN toggle; sleep 4; click Settings; shot roboto-settings; fresh
   root sh -c 'rm -r /usr/share/fonts; mv /usr/share/fonts.off /usr/share/fonts 2>/dev/null'
+  [ $via = lavapipe ] || root mv /usr/share/vulkan/icd.off /usr/share/vulkan/icd.d
   baseline >"$OUT/$mode-baseline.log" 2>&1; [ $kind = appimage ] && libs " on a desktop"
   root mv /usr/share/vulkan/icd.d /usr/share/vulkan/icd.off
   n=$(wc -l < "$D/logs/sni.log"); start 6; res INFO "a desktop without a Vulkan driver or OpenGL: $(state | tr '\n' ';')"

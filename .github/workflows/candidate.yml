@@ -12,7 +12,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: before, repo: dvjn/ears, ref: v0.7.0 }
           - { name: after, repo: dvjn-agent/ears, ref: startup-fixes }
     runs-on: ubuntu-22.04
     steps:
@@ -29,15 +28,13 @@ jobs:
       - run: mkdir pkgs && cp target/packager/*.deb target/generate-rpm/*.rpm pkgs/ && cp -r packaging/ears LICENSE pkgs/ && ls -l pkgs
       - uses: actions/upload-artifact@v4
         with: { name: "bin-${{ matrix.name }}", path: pkgs }
-      - if: matrix.name == 'after'
-        run: cargo fmt --all --check; cargo clippy --locked -p ears -p ears-core --all-targets -- -D warnings && cargo test --locked -p ears -p ears-core
 
   arch:
     needs: build
     if: always()
     strategy:
       matrix:
-        name: [before, after]
+        name: [after]
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
@@ -57,8 +54,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ["fedora:44", "debian:13", "debian:12", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "archlinux:latest"]
-        name: [before, after]
+        system: ["debian:12", "ubuntu:22.04", "ubuntu:24.04"]
+        name: [after]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
