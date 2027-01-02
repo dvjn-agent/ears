@@ -1,56 +1,46 @@
 name: candidate
-# Packages from a ref that isn't published, built as release.yml builds them,
-# and then checked: before is the release tag, after is the branch.
+# Packages from one commit of main, built as release.yml builds them. Only the
+# version lines differ: 0.7.2, so that package managers see an upgrade.
 on:
   push:
-    branches: [linux-candidate]
+    branches: [session-build]
 permissions:
   contents: read
+env:
+  REF: 750caa462b833968dd8e0b828ef3327c60698b5e
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: after, repo: dvjn/ears, ref: release-please--branches--main--components--ears }
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-        with: { repository: "${{ matrix.repo }}", ref: "${{ matrix.ref }}", lfs: true }
+        with: { repository: dvjn/ears, ref: "${{ env.REF }}", lfs: true }
+      - run: |
+          sed -i '0,/^version = "0.7.1"/s//version = "0.7.2"/' {app,core,ffi,llm,stt}/Cargo.toml
+          sed -i 's/^pkgver=0.7.1/pkgver=0.7.2/' packaging/ears/PKGBUILD
+          sed -i '/^name = "ears\(-[a-z]*\)\?"$/{n;s/"0.7.1"/"0.7.2"/}' Cargo.lock
+          git log -1 --format=%H; git diff -U0 | grep '^[-+]'
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig-dev libfreetype-dev \
             libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libfuse2
       - uses: jdx/mise-action@v3
       - run: mise run build
-      - run: | # as release.yml: an AppRun appimagetool accepts
-          mkdir -p ~/.cache/.cargo-packager/AppImage; cd ~/.cache/.cargo-packager/AppImage
-          curl -fsSL --retry 3 -o AppRun-x86_64 https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
-          curl -fsSL --retry 3 -o linuxdeploy-plugin-appimage.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage
-          printf '%s\n' 'f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f  AppRun-x86_64' '992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3  linuxdeploy-plugin-appimage.AppImage' | sha256sum -c
-          chmod 755 AppRun-x86_64 linuxdeploy-plugin-appimage.AppImage
-      - run: FORMATS=deb,appimage mise run package
+      - run: FORMATS=deb mise run package
       - run: mise run package-rpm
-      - run: mkdir pkgs && cp target/packager/*.deb target/packager/*.AppImage target/generate-rpm/*.rpm pkgs/ && cp -r packaging/ears LICENSE pkgs/ && ls -l pkgs
+      - run: mkdir pkgs && cp target/packager/*.deb target/generate-rpm/*.rpm pkgs/ && cp -r packaging/ears LICENSE pkgs/ && ls -l pkgs
       - uses: actions/upload-artifact@v4
-        with: { name: "bin-${{ matrix.name }}", path: pkgs }
-
+        with: { name: bin, path: pkgs }
   arch:
     needs: build
-    if: always()
-    strategy:
-      matrix:
-        name: [after]
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: "bin-${{ matrix.name }}", path: pkgs }
+        with: { name: bin, path: pkgs }
       - run: |
-          cp pkgs/*.deb pkgs/ears/; cp pkgs/LICENSE pkgs/ears/LICENSE-0.7.1
+          cp pkgs/*.deb pkgs/ears/; cp pkgs/LICENSE pkgs/ears/LICENSE-0.7.2
           useradd -m builder; chown -R builder pkgs
           su builder -c 'cd pkgs/ears && makepkg --nodeps --noconfirm'
           mv pkgs/ears/*.pkg.tar.zst pkgs/; rm -r pkgs/ears pkgs/LICENSE; ls -l pkgs
       - uses: actions/upload-artifact@v4
         with: { name: pkgs, path: pkgs }
-
