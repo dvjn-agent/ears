@@ -221,6 +221,7 @@ if [ $mode = clean ]; then
     [ -z "$left" ] && res PASS "uninstall leaves nothing outside the user's data" || res FAIL "left behind: $left"
     ok "user data stays" root test -s $DATA/settings.json
   else stop; fi
+elif [ $mode = record ]; then . "$here/record.sh"
 else
   driver >/dev/null 2>&1; baseline >/dev/null 2>&1
   root install -d -o "$U" $DATA; root sh -c "cat >$DATA/settings.json; echo '[\"second note\",\"first note\"]' >$DATA/history.json; chown -R $U $H/.local" <"$here/settings.json"

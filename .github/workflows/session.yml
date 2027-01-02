@@ -1,0 +1,51 @@
+name: session-checks
+# The recording code of two versions, side by side. CANDIDATE in ./versions is
+# the run that built the unpublished one.
+on:
+  push:
+    branches: [session-checks]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["ubuntu:24.04", "fedora:44", "archlinux:latest"]
+        version: ["0.7.1", "0.7.2"]
+        include:
+          - { system: "fedora:44", audio: pipewire }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      SYSTEM: ${{ matrix.system }}
+      VERSION: ${{ matrix.version }}
+      AUDIO: ${{ matrix.audio || 'pulseaudio' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          . ./versions
+          { echo "CANDIDATE=$CANDIDATE"; echo "STT_VERSION=0.7.1"; echo "DESK=$RUNNER_TEMP/desk"; echo "OUT=$RUNNER_TEMP/out"; echo "NAME=$(tr ':=' '--' <<<"$SYSTEM")-$VERSION"; } >> "$GITHUB_ENV"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb openbox dbus python3-dbus python3-gi pulseaudio pulseaudio-utils fonts-roboto-unhinted xterm \
+            pipewire pipewire-pulse wireplumber xdotool xclip imagemagick tesseract-ocr tesseract-ocr-eng ffmpeg libvulkan1 libglib2.0-bin >/dev/null
+      - run: ./desk.sh
+        timeout-minutes: 6
+      - if: matrix.version == '0.7.2' && env.CANDIDATE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$CANDIDATE" -R "$GITHUB_REPOSITORY" -n pkgs -D "$DESK/pkgs" && ls -l "$DESK/pkgs"
+      - run: ./check.sh "$SYSTEM" record "$VERSION"
+      - if: always() && matrix.version == '0.7.2'
+        run: ./check.sh "$SYSTEM" upgrade 0.7.1 0.7.2
+      - if: always()
+        run: |
+          cp "$DESK"/logs/*.log "$OUT"/ || true
+          echo "RESULTS"; cat "$OUT/results.txt"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.OUT }}

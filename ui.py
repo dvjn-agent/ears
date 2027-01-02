@@ -8,6 +8,12 @@ if sys.argv[1] == "score":
     a, b = norm(sys.argv[2]), norm(sys.argv[3])
     print(round(100 * sum(m.size for m in difflib.SequenceMatcher(None, a, b, False).get_matching_blocks()) / max(1, len(a))))
     sys.exit()
+if sys.argv[1] == "run": # the most words of WANT in a row in GOT
+    a, b = norm(sys.argv[2]), norm(sys.argv[3])
+    print(difflib.SequenceMatcher(None, a, b, False).find_longest_match(0, len(a), 0, len(b)).size); sys.exit()
+if sys.argv[1] == "text":
+    subprocess.run(["convert", sys.argv[2], "-colorspace", "Gray", "-resize", "300%", "/tmp/ui-text.png"], check=True)
+    print(subprocess.run(["tesseract", "/tmp/ui-text.png", "-", "--psm", "11"], capture_output=True, text=True).stdout); sys.exit()
 img, want = sys.argv[2], norm(" ".join(sys.argv[3:]))
 for extra in ([], ["-negate"]):
     big = "/tmp/ui-big.png"
