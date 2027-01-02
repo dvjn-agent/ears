@@ -2,6 +2,7 @@ name: session-checks
 # The recording code of two versions, side by side. CANDIDATE in ./versions is
 # the run that built the unpublished one.
 on:
+  workflow_dispatch:
   push:
     branches: [session-checks]
 permissions:

@@ -2,6 +2,7 @@ name: candidate
 # Packages from one commit of main, built as release.yml builds them. Only the
 # version lines differ: 0.7.2, so that package managers see an upgrade.
 on:
+  workflow_dispatch:
   push:
     branches: [session-build]
 permissions:
